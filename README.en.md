@@ -28,7 +28,7 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 
 ## Current Hardware Status
 
-Features are strictly separated into **Verified Working**, **Tested / Configured (Pending Independent Review)**, **Not Working / Known Issues**, and **Unverified**. Any Stage 4 / 2026-12-30 item without independent end-to-end verification or standalone desktop test logs is downgraded to Pending Review.
+Features are strictly separated into **Verified Working**, **Tested / Configured (Pending Independent Review)**, **Not Working / Known Issues**, and **Unverified**. Every update entry in the [Changelog](#changelog) below documents three explicit parts: **Problem (symptom & root cause)**, **Solution (method)**, and **Update (result & verification status)**.
 
 ### 1. Verified Working
 
@@ -36,7 +36,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | :--- | :--- | :---: | :--- |
 | **Boot & Storage** | Native macOS 27.3 (`26C62`) cold boot + 128 GiB APFS | **Verified** | Stage 3 baseline verified; USB-CDC debug console up in ~16 s (~24.7 s with Slot B Stage 0 menu countdown), full desktop (Dock/Finder) in ~55 s; macOS reports 136 GB (decimal equivalent of 128 GiB); **staying on 27.3 (26C62), not upgrading to 27.3.1** |
 | **Dual Boot** | macOS 27.3 ↔ Stock ZUXOS Android | **Verified** | Baseline Fastboot Slot A/B bidirectional switching verified with stock Android intact (PC-free Slot B Stage 0 graphical menu listed under Pending Review below) |
-| **Display & GPU/VPU** | 3504×2190 panel (default 120 Hz), Adreno 830 GPU, Iris VPU 3.5 | **Verified** | Dual AW99706 backlight works; GPU `stage 15 (running)` at 1100 MHz DCVS/ACD; 4K 10-bit HEVC hardware decode verified (note: manually switching refresh rate in System Settings currently causes a display crash/reboot — see Known Issues) |
+| **Display & GPU/VPU** | 3504×2190 panel (default 120 Hz), Adreno 830 GPU, Iris VPU 3.5 | **Verified** | Dual AW99706 backlight works; GPU `stage 15 (running)` at 1100 MHz DCVS/ACD; 4K 10-bit HEVC hardware decode verified (manually switching refresh rate in System Settings currently causes a display crash/reboot — see Known Issues) |
 | **Touch & Lock Screen** | Multi-touch + Liquid Glass Touch Lock Screen (`EldenUnlock`) + Kernel Virtual Keyboard HID | **Verified** | `ZhiyuTouch` exposes zero-TCC `EldenVirtualKbdHID`; standalone PIN/gesture lock & unlock verified without a host computer |
 | **Base Wireless** | Wi-Fi 7 (WCN7860) + Bluetooth 5.4 basic connectivity | **Verified** | Baseline Wi-Fi and Bluetooth connections work (Stage 4 v5/v5.1 Wi-Fi & AirDrop improvements listed under Pending Review below) |
 | **Base Power & Sleep** | Basic charging, Sleep/Wake, SCM Anti-Hang (`3d363530`) | **Verified** | Baseline charging and sleep/wake work with SCM anti-hang patch merged (charge limit/bypass & LPM 607 MHz listed under Pending Review below) |
@@ -44,31 +44,29 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 ### 2. Tested / Configured (Pending Independent Review)
 
-> The Stage 4 and 2026-12-30 (v5 / v5.1 / v5.2) additions below have build, serial, or single-side test evidence, **but lack independent end-to-end review or standalone desktop test logs**, so they are conservatively kept here.
-
 | Area | Feature | Review Status | Evidence & Current State |
 | :--- | :--- | :---: | :--- |
-| **PC-Free Dual-Boot Menu** | Slot B Stage 0 "Liquid Glass" Graphical Boot Menu (2026-12-30 final) | **Tested (Pending Review)** | Position-independent 7704 B Stage 0 loader + CoreGraphics-rendered blue/amber glass cards + 6.87% dirty-rect partial refresh + flicker-free 5 s numeric countdown + `SHA256_RSA4096` AVB footer flashed to `boot_b` (`boot_a` retains pure macOS boot; stock `boot_b` backed up offline); cold-boot to macOS (24.7 s serial) & switch to stock Android 16 tested; pending independent review |
-| **Unified Split Touch Keyboard** | `ErhaiTouchKeyboard.app` + `erhai-osk` (v5 from OnePlus `v1.1.0`) | **Tested (Pending Review)** | TrustCache expanded (5 → 6 modules), replacing `EldenKeyboard.app`; shared across Lock Screen, LoginWindow, and desktop with landscape split-keyboard mode; v5 dry-boot & cold-boot serial logs clean; long-term app compatibility pending review |
-| **Dual Cameras** | Front `GC08A8` (8 MP, 30 fps) + Rear `OV13B10` (13 MP, 30 fps) | **Flashed to `boot_a`/`boot_b` (Post-Reboot Desktop Unverified, Pending Review)** | Stock SPMI PMIC on-demand power; both cameras ran at 30 fps with live switching in QuickTime Player during zero-flash testing (rear is fixed focus). **Solidification status**: dual-camera image was flashed to `boot_a` on **2026-12-29 18:55** and carried forward into 2026-12-30 v5/v5.1/v5.2 builds on both `boot_a` and `boot_b` (cold-boot serial confirms `Sm8750Camera: stage 7: ready for live streams`), **but post-reboot desktop dual-camera preview & switching have not yet been verified** |
-| **Wi-Fi 7 & AirDrop (v5 + v5.1)** | Disable 120 s BG scan + AWDL channel sync + `en0` parent + `HiddenInterface` + `PINPairingAirDrop=false` | **Tested (Pending Review)** | Keeps `ps=0` anti-drop, RX error-ring/multi-buf/64-bit stats fixes, OnePlus `d86c31cb`/`6c62c82c`/`67acb65c`/`c2646ec6`, and `awdl0` enabled; bidirectional AirDrop transfers work and non-AWDL Wi-Fi download reached up to 548 Mbps, though capture logs still show throughput swings during active AWDL sessions; pending review |
-| **Cursor / GPU Power / LPM (v5)** | Cursor decoupling + video low-freq GPU governor + LPM 607 MHz ceiling | **Tested (Pending Review)** | Merged OnePlus `d3420119`/`3b47a26e`/`c457af4a`/`67ddc545`; cold-boot serial confirms `hw-cursor=1` and `Power Saver GPU ceiling 607 MHz`; battery/power benchmarks pending review |
-| **Hardware Key Combos (v5.1)** | Power + Vol-Down screenshot + rotation-aware volume keys | **Tested (Pending Review)** | Added `KeyCombo.h` to `ZhiyuButtons`; screenshot reported working, no standalone test log for rotation volume swap; pending review |
-| **Display Color & USB Recovery (v5.2)** | Linear-light True Tone / Night Shift (`DpuUcsc`) + USB-C controller recovery (`Dwc3Gadget`) | **Tested (Pending Review)** | Merged OnePlus `119e52ff`/`80c0c3d9`/`ab1b60ab` & `e87f1387`/`7035e4c4`; cold-boot serial confirms Night Shift routing & `Sm8750Dwc3: controller recovery`; visual color accuracy & USB wedge edge cases pending review |
-| **MicroSD / TF Slot** | Built-in SDHCI (`EldenSdhc`) R/W | **Tested (Pending Review)** | Adapted for TB378FC BayHub BH201 (`ldob9` only, `ldob8` untouched, 4 mA drive, 256 KiB transfers, 4-bit 25 MHz); serial consistently `READY`, reported **~10 MB/s** APFS R/W with 0 I/O errors; pending review |
-| **Battery Charge Limit** | 80% Charge Limit / 40–60% / Bypass (`ZhiyuCharge`) | **Tested (Pending Review)** | Calibrated to TB378FC stock `9.4 A`; menu-bar bypass verified over serial (long-term 80%/40–60% cycling & thermal edge cases unverified); pending review |
-| **USB-C Host + 4K 60Hz Display** | Type-C 4K 60Hz DisplayPort + USB-C Host Reclaim + Dock Sleep Hold | **Tested (Pending Review)** | Verified KOIOS K2718UD `3840×2160 @ 60Hz` (widebus 60Hz) + 4K 10-bit HEVC decode + unplug reclaim (`reclaim 1`); actual USB drive/peripheral I/O remains Unverified; pending review |
-| **Auto-Rotation Daemon** | Gravity auto-rotation (`sm8750-rotated`) | **Tested (No Standalone Log, Pending Review)** | Built `arm64e` daemon from OnePlus `Sm8750Rotate` as global LaunchAgent (0 extra `boot-args`); reported working with touch sync; no standalone log or orientation lock UI; pending review |
-| **Speaker Real-Time DSP** | `BlackHole 2ch` + custom C++ DSP (`zhiyu-dsp v2.5.6`) | **Deployed / Simulated (No Standalone Audio Log, Pending Review)** | Iterated to `v2.5.6` on 2026-12-30: 92 Hz protection HPF, 50–100% dynamic bass rollback, 0–75% gentle loudness lift, `-3.2 dB` brickwall ceiling; math simulation passed 0%–100% and hot-deployed (switch back to `Speaker` anytime to A/B); no standalone audio test log; pending review |
-| **System Prefs Bundle (`sysfix`)** | AirPlay 1080p / Screen Sharing / BLE GATT MTU=512 / Apple Music AAC | **Configured (No Standalone Log, Pending Review)** | Applied 2026-12-30 from OnePlus `v1.1.0` guidance (`AVConferenceBasedScreenMirroring=0`, `senderSupports4k60444=0`, `avc1`, `preventHighPerformanceConnections=true`, `GATT/MTU=512`, `noHLS=true`); AirPlay 1080p was previously reported working, while Screen Sharing, Apple Music, and BLE MTU require dedicated hardware verification |
-| **Cross-Device Mouse/Keyboard** | Open-source `Deskflow v1.27.0` (Universal Control workaround) | **Tested (No Standalone Log, Pending Review)** | Headless `deskflow-core client` + LaunchAgent on tablet connected to Mac Server (fixed LAN IP); edge crossing, keyboard, and bidirectional clipboard reported working; no standalone log; pending review |
+| **PC-Free Dual-Boot Menu** | Slot B Stage 0 "Liquid Glass" Graphical Boot Menu (2026-12-30 final) | **Pending Review (Tested)** | Position-independent 7704 B Stage 0 loader + CoreGraphics-rendered blue/amber glass cards + 6.87% dirty-rect partial refresh + flicker-free 5 s numeric countdown + `SHA256_RSA4096` AVB footer flashed to `boot_b` (`boot_a` retains pure macOS boot; stock `boot_b` backed up offline); cold-boot to macOS (24.7 s serial) & switch to stock Android 16 tested |
+| **Unified Split Touch Keyboard** | `ErhaiTouchKeyboard.app` + `erhai-osk` (v5 from OnePlus `v1.1.0`) | **Pending Review (Tested)** | TrustCache expanded (5 → 6 modules), replacing `EldenKeyboard.app`; shared across Lock Screen, LoginWindow, and desktop with landscape split-keyboard mode; v5 dry-boot & cold-boot serial logs clean |
+| **Dual Cameras** | Front `GC08A8` (8 MP, 30 fps) + Rear `OV13B10` (13 MP, 30 fps) | **Pending Review (Flashed to `boot_a`/`boot_b`; Post-Reboot Desktop Unverified)** | Stock SPMI PMIC on-demand power; both cameras ran at 30 fps with live switching in QuickTime Player during zero-flash testing (rear is fixed focus). Flashed to `boot_a` on **2026-12-29 18:55** and carried into 2026-12-30 v5–v5.2 on `boot_a`/`boot_b` (serial confirms `Sm8750Camera: stage 7: ready for live streams`), **but post-reboot desktop preview & switching remain unverified** |
+| **Wi-Fi 7 & AirDrop (v5 + v5.1)** | Disable 120 s BG scan + AWDL channel sync + `en0` parent + `HiddenInterface` + RX ring fixes | **Pending Review (Tested)** | Keeps `ps=0` anti-drop, RX error-ring/multi-buf/64-bit stats fixes, OnePlus `d86c31cb`/`6c62c82c`/`67acb65c`/`c2646ec6`, and `awdl0` enabled; bidirectional AirDrop works and non-AWDL Wi-Fi download reached up to 548 Mbps, though capture logs still show throughput swings during active AWDL sessions |
+| **Cursor / GPU Power / LPM (v5)** | Cursor decoupling + video low-freq GPU governor + LPM 607 MHz ceiling | **Pending Review (Tested)** | Merged OnePlus `d3420119`/`3b47a26e`/`c457af4a`/`67ddc545`; cold-boot serial confirms `hw-cursor=1` and `Power Saver GPU ceiling 607 MHz`; battery/power benchmarks pending |
+| **Hardware Key Combos (v5.1)** | Power + Vol-Down screenshot + rotation-aware volume keys | **Pending Review (Tested)** | Added `KeyCombo.h` to `ZhiyuButtons`; screenshot reported working, no standalone test log for rotation volume swap |
+| **Display Color & USB Recovery (v5.2)** | Linear-light True Tone / Night Shift (`DpuUcsc`) + USB-C controller recovery (`Dwc3Gadget`) | **Pending Review (Tested)** | Merged OnePlus `119e52ff`/`80c0c3d9`/`ab1b60ab` & `e87f1387`/`7035e4c4`; cold-boot serial confirms Night Shift routing & `Sm8750Dwc3: controller recovery`; visual accuracy & USB wedge edge cases pending |
+| **MicroSD / TF Slot** | Built-in SDHCI (`EldenSdhc`) R/W | **Pending Review (Tested)** | Adapted for TB378FC BayHub BH201 (`ldob9` only, `ldob8` untouched, 4 mA drive, 256 KiB transfers, 4-bit 25 MHz); serial consistently `READY`, reported **~10 MB/s** APFS R/W with 0 I/O errors |
+| **Battery Charge Limit** | 80% Charge Limit / 40–60% / Bypass (`ZhiyuCharge`) | **Pending Review (Tested)** | Calibrated to TB378FC stock `9.4 A`; menu-bar bypass verified over serial (long-term cycling & thermal edge cases unverified) |
+| **USB-C Host + 4K 60Hz Display** | Type-C 4K 60Hz DisplayPort + USB-C Host Reclaim + Dock Sleep Hold | **Pending Review (Tested)** | Verified KOIOS K2718UD `3840×2160 @ 60Hz` (widebus 60Hz) + 4K 10-bit HEVC decode + unplug reclaim (`reclaim 1`); actual USB drive/peripheral I/O remains Unverified |
+| **Auto-Rotation Daemon** | Gravity auto-rotation (`sm8750-rotated`) | **Pending Review (No Standalone Log)** | Built `arm64e` daemon from OnePlus `Sm8750Rotate` as global LaunchAgent (0 extra `boot-args`); reported working with touch sync; lacks orientation lock UI |
+| **Speaker Real-Time DSP** | `BlackHole 2ch` + custom C++ DSP (`zhiyu-dsp v2.5.6`) | **Pending Review (Deployed / Simulated)** | Iterated to `v2.5.6` on 2026-12-30: 92 Hz protection HPF, 50–100% dynamic bass rollback, 0–75% gentle loudness lift, `-3.2 dB` brickwall ceiling; math simulation passed 0%–100% (3/3 PASS) and hot-deployed |
+| **System Prefs Bundle (`sysfix`)** | AirPlay 1080p / Screen Sharing / BLE GATT MTU=512 / Apple Music AAC | **Pending Review (Configured)** | Applied 2026-12-30 from OnePlus `v1.1.0` guidance; AirPlay 1080p previously reported working, while Screen Sharing, Apple Music, and BLE MTU require dedicated hardware verification |
+| **Cross-Device Mouse/Keyboard** | Open-source `Deskflow v1.27.0` (Universal Control workaround) | **Pending Review (No Standalone Log)** | Headless `deskflow-core client` + LaunchAgent on tablet connected to Mac Server (fixed LAN IP); edge crossing, keyboard, and bidirectional clipboard reported working |
 
 ### 3. Not Working / Known Issues
 
 | Feature | Details |
 | :--- | :--- |
 | **Manual Refresh-Rate Switching in System Settings** | **Warning**: Manually changing refresh rate in System Settings → Displays triggers a display driver crash and reboot; **keep the default `120 Hz`**. |
-| **Photo Booth Live Preview** | Live preview shows black (captured photos work); 3-line `TurnipMetal` `Texture.mm` fix (`MTLTextureUsageUnknown`) is drafted locally but **not yet built, deployed, or tested**. |
+| **Photo Booth Live Preview** | Live preview shows black (captured photos work); 3-line `TurnipMetal` `Texture.mm` fix (`MTLTextureUsageUnknown` `0` → `0x17`) is drafted locally but **not yet built, deployed, or tested**. |
 | **Apple Universal Control** | Blocked by non-Apple hardware attestation / IDS trust (worked around via `Deskflow v1.27.0` above). |
 | **Auto-Rotation Orientation Lock UI** | Headless `sm8750-rotated` daemon is deployed, but lacks a menu-bar lock toggle. |
 | **Rear Camera Auto-Focus (AF)** | Fixed focus at present; VCM actuator node exists in stock DTBO, CDAF not yet integrated. |
@@ -93,38 +91,120 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 ---
 
-## Flashing Overview & Dual-Boot Slot Layout
+## Changelog
 
-1. **Unlock Bootloader**: Apply via the official unlock portal (pick the right tablet category; if your email provider blocks binary unlock attachments, fetch directly from the official CDN link in the email).
-2. **Backup via Temporary DSU GSI Root**: Boot a temporary Android 16 GSI via DSU without modifying stock partitions; back up 9 critical partitions and full LUN GPTs with dual-side SHA-256 verification.
-3. **Extract 13 Vendor Firmware Files + Sensor Pack**: Compare against upstream `.252` hashes; update hardcoded `gen80000_zap.mbn` and `vpu35_4v.mbn` hashes for `.169`/`.278` and rebuild affected GPU/VPU components.
-4. **Plan B Partition Layout (LUN 0, 4 KiB sectors)**:
-   - `entry 1..17` (`LBA 6..6365607`): Protected partitions — **never touch**.
-   - `entry 18` `userdata`: `LBA 6365608..27337215` (**80.00 GiB**, stock GUID, for Slot B Android).
-   - `entry 19` `macos`: `LBA 27337216..61390842` (**129.90 GiB** / `0x2079DFB000`, Apple APFS GUID, for 128 GiB macOS store).
-5. **Stream-Write System Store & Dry-Boot Test**: Stock `fastbootd` refuses custom `macos` partitions (`Could not open partition`), so the sparse store is streamed directly in DSU GSI root with multi-point readback SHA-256 checks. Always verify via memory-only `fastboot boot` + USB-CDC debug console before flashing.
-6. **Dual-Boot Modes**:
-   - **Recommended Baseline (Safest)**: Leave Slot B (`boot_b`) untouched for stock Android, flash macOS only to `boot_a`, and switch via Fastboot (`fastboot set_active b && fastboot reboot` / `fastboot set_active a && fastboot reboot`).
-   - **Advanced Mode (2026-12-30, Pending Review)**: Because stock `.169` Android `userdata` is bound to Slot B, a `SHA256_RSA4096` AVB-signed image bundling stock `.169` `boot_b` kernel + Stage 0 Liquid Glass menu + v5.2 macOS boot was flashed to `boot_b` (active slot `b`) for PC-free 5-second boot selection, while `boot_a` retains a pure macOS backup and stock `boot_b` stays backed up offline.
+> **Format Standard**: Every update (both 2026-12-30 and earlier 2026-12-28 – 2026-12-29 entries) explicitly documents **Problem (symptom & root cause)**, **Solution (method)**, and **Update (result & verification status: Verified / Pending Review)**.
+
+### 2026-12-30 (Liquid Glass Boot Menu, v5 → v5.2 Backports, `sysfix`, `zhiyu-dsp v2.5.6` & Status Correction)
+
+1. **Slot B Stage 0 "Liquid Glass" PC-Free Dual-Boot Menu (Blue/Amber Final + 6.87% Partial Refresh)**
+   - **Problem (Symptom & Root Cause)**: (1) Baseline dual-boot switching required a PC running `fastboot set_active`. (2) Initial attempts to bundle a restored Slot A `.278` kernel with macOS hung on the boot logo when selecting Android — root cause: stock Android `userdata` is bound to Slot B `.169`, so the `.278` Slot A kernel cannot mount `.169` user data. (3) The initial Slot B menu caused visible full-screen redraw tearing on card switches and flicker on the countdown/progress bar.
+   - **Solution (Method)**: Repackaged on **Slot B** with stock `.169` `boot_b` kernel + position-independent `stage0_bento_zhiyu` (`7704 B`, read-only SPMI v7 `PON` / `PM8550 GPIO6`, auto-Android on charge/recovery, 18 s watchdog) + CoreGraphics blue/amber translucent glass frames + 2 MiB-aligned macOS boot image, signed via `avbtool.py add_hash_footer` (`SHA256_RSA4096`). Removed the bottom progress bar in favor of single-pass `32×48` numeric digits blended with background pixels, and restricted card toggles to a dirty-rect partial blit (`blit_rgb565_2x_rect(536, 436, 1200, 692)`, covering only 6.87% of the screen).
+   - **Update (Result & Status)**: Flashed to `boot_b` (active slot `b`; `boot_a` retains pure macOS boot, stock `boot_b` kept offline); cold-boot to macOS 27.3 (24.7 s serial) and switching to stock Android 16 tested without full-screen flicker — **Pending Review (Tested)**.
+
+2. **v5 — Unified Split Touch Keyboard (`ErhaiTouchKeyboard.app` + `erhai-osk`)**
+   - **Problem (Symptom & Root Cause)**: Legacy `EldenKeyboard.app` only worked on the desktop and lacked lock-screen/login-window sharing and 13-inch landscape split typing; meanwhile macOS code-signing blocks new system-level keyboard daemons on the login screen unless listed in the kernel `TrustCache`.
+   - **Solution (Method)**: Built TB378FC-adapted `erhai-osk` and `ErhaiTouchKeyboard.app` (`arm64e`, based on OnePlus `v1.1.0`, ignoring debug HID and ready without a pogo cover), expanded `final.trustcache` from 5 to 6 modules with its CDHash, and uninstalled legacy `EldenKeyboard.app`.
+   - **Update (Result & Status)**: Flashed in v5–v5.2 (`boot_a`/`boot_b`); lock-screen, login-window, and desktop now share one native split-capable keyboard with clean dry-boot and cold-boot serial logs — **Pending Review (Tested)**.
+
+3. **v5 + v5.1 — Wi-Fi Stability & Native AirDrop Fixes (BG Scan / AWDL Sync / `en0` Parent / `HiddenInterface` / RX Fixes)**
+   - **Problem (Symptom & Root Cause)**: (1) Associated Wi-Fi froze for ~3 s every 120 s because a background timer scanned all channels off-channel. (2) With AirDrop open, 5 GHz Wi-Fi paused 105 ms out of every 205 ms because `awdl0` stayed fixed on 5 GHz, forcing radio time-division. (3) After `wifip2pd` restarted on demand, AirDrop failed and stalled `mDNSResponder` for 30 s because shadow interface `Sm8750AirLinkInfra` had no BSD interface and answered `getVIRTUAL_IF_PARENT` with an empty name instead of `en0`. (4) Local network discovery broke because `configd` treated `awdl0` as a second Wi-Fi service with DHCP/link-local addresses. (5) Dropped multi-buffer RX frames leaked trailing link-descriptor buffers, and 32-bit byte counters wrapped past 4 GiB causing false reset/zero-rate reports.
+   - **Solution (Method)**: Kept `ps=0` anti-drop and compiled in OnePlus `d86c31cb` (no 120 s scan while associated), `6c62c82c` (AWDL follows system channel schedule off Wi-Fi's band at rest), `67acb65c` (lend `en0` `ifnet` during `awdl0` creation), `c2646ec6` (`HiddenInterface=true`), `25c95c6e`/`688ca69e`/`d9254280` (RX error-ring stop, full-chain buffer return, 64-bit byte stats), plus `PINPairingAirDrop=false` and `awdl0` enabled.
+   - **Update (Result & Status)**: Flashed in v5.1/v5.2 (`boot_a`/`boot_b`); bidirectional AirDrop transfers work and non-AWDL Wi-Fi download reached 548 Mbps, though capture logs still show throughput swings during active AWDL — **Pending Review (Tested)**.
+
+4. **v5 — Pointer Decoupling, Video Low-Freq GPU Governor & 607 MHz LPM Ceiling**
+   - **Problem (Symptom & Root Cause)**: (1) Heavy GPU load caused pointer stutter (up to ~275 ms latency) because the copy thread waited unboundedly for desktop frame writes before showing cursor movement. (2) 60 fps video kept the GPU at ≥967 MHz because a single UI frame reset the 8-frame low-clock streak in `A830Governor`. (3) Low Power Mode dropped desktop frame rate to ~54 fps at 90 Hz because the legacy `342 MHz` ceiling needed 11.7 ms per desktop frame.
+   - **Solution (Method)**: Merged OnePlus `d3420119` (end wait 1 ms before refresh and push cursor-only updates asynchronously), `3b47a26e`/`c457af4a` (separate CPU-waited work, video, and animations in `A830Governor`/`A830Dcvs`), and `67ddc545` (raise `Sm8750Policy` LPM GPU ceiling from `342 MHz` to `607 MHz`).
+   - **Update (Result & Status)**: Flashed in v5/v5.2 (`boot_a`/`boot_b`); cold-boot serial confirms `hw-cursor=1` and `Power Saver GPU ceiling 607 MHz`; battery/power benchmarks pending — **Pending Review (Tested)**.
+
+5. **v5.1 — Hardware Key Combo Screenshot & Rotation-Aware Volume Keys (`ZhiyuButtons`)**
+   - **Problem (Symptom & Root Cause)**: Without a physical keyboard there was no hardware screenshot shortcut, and fixed volume-key HID reports inverted up/down orientation when the tablet rotated.
+   - **Solution (Method)**: Merged OnePlus `eab7b85c`/`99331e48`/`99d2b9a1` (`KeyCombo.h`) into `ZhiyuButtons`: Power + Vol-Down pressed within 150 ms suppresses individual actions and triggers `Shift+Command+3` via `ErhaiTouchKeyboard`; fresh volume presses read the published touch rotation angle and latch mapping during overlapping holds.
+   - **Update (Result & Status)**: Flashed in v5.1/v5.2 (`boot_a`/`boot_b`); screenshot reported working, standalone test log for rotation volume swap still needed — **Pending Review (Tested)**.
+
+6. **v5.2 — Linear-Light True Tone / Night Shift (`DpuUcsc`) & USB-C Controller Recovery (`Dwc3Gadget`)**
+   - **Problem (Symptom & Root Cause)**: (1) True Tone / Night Shift caused color cast on saturated colors, gradient banding, and hundreds of log lines over a 5 s fade — root cause: macOS sends a linear-light matrix, whereas the old driver applied it in gamma-encoded DPU PCC and logged every step. (2) USB-C device controller occasionally stayed wedged despite logging "tried again in 1 s" — root cause: failed `CMD_STARTTRANSFER` unconditionally ran stale `ENDTRANSFER` and cleared `ep.busy`, and recovery cleared the wedged flag before verifying restart succeeded.
+   - **Solution (Method)**: Merged OnePlus `119e52ff`/`80c0c3d9`/`ab1b60ab` (run True Tone / Night Shift in per-pipe hardware UCSC with gamma 2.2 de-gamma/re-gamma and log on/off transitions only) and `e87f1387`/`7035e4c4` (skip `endXfer()` on failed `CMD_STARTTRANSFER`, retain `busy` on `CMDACT` timeout, and keep the wedged flag set if post-reset recovery fails).
+   - **Update (Result & Status)**: Flashed in v5.2 (`boot_a`/`boot_b`); cold-boot serial confirms Night Shift routing and `Sm8750Dwc3: controller recovery`; visual accuracy and USB wedge edge cases pending — **Pending Review (Tested)**.
+
+7. **System Preferences Fix Bundle (`sysfix`: AirPlay / Screen Sharing / BLE MTU / Apple Music)**
+   - **Problem (Symptom & Root Cause)**: AirPlay extended display and macOS Screen Sharing showed black screens (Qualcomm lacks HEVC 4:4:4 and incompatible high-perf encoder paths), BLE peripherals risked truncated HID descriptors under small default GATT MTU, and Apple Music HLS streams failed to play properly.
+   - **Solution (Method)**: Applied OnePlus `v1.1.0` preference fixes (`AVConferenceBasedScreenMirroring=0`, `senderSupports4k60444=0`, `avc1`, `preventHighPerformanceConnections=true`, `GATT/MTU=512`, `noHLS=true`, `PINPairingAirDrop=false`).
+   - **Update (Result & Status)**: Preferences written to tablet; AirPlay 1080p was previously reported working, while Screen Sharing, Apple Music, and BLE MTU await dedicated hardware logs — **Pending Review (Configured)**.
+
+8. **Custom Real-Time Speaker DSP Engine Finalized (`zhiyu-dsp v2.5 → v2.5.6`)**
+   - **Problem (Symptom & Root Cause)**: Real-world listening on v2.5 revealed two issues: volume changed too slowly in the lower 50% then jumped abruptly, and heavy bass tracks at 70%–100% volume still clipped/rattled the thin tablet diaphragms — root cause: fixed `+11.2 dB` bass boost and linear curve exceeded speaker excursion at high volume.
+   - **Solution (Method)**: Iterated through `v2.7.1`/`v2.5.3`–`v2.5.5` to `v2.5.6`: raised protection HPF to `92 Hz`, added 50%–100% dynamic bass rollback (`+11.2 dB` → `+3.7 dB`), added 0%–75% gentle loudness lift (`+7.2 dB` peak at 25%, `0 dB` at 80%–100% with zero low-volume noise floor), and locked a `-3.2 dB` brickwall ceiling.
+   - **Update (Result & Status)**: Passed 0%–100% mathematical simulation (3/3 PASS) and hot-deployed to tablet (switchable back to stock `Speaker`); lacks standalone objective audio test log — **Pending Review (Deployed / Simulated)**.
+
+9. **Dual-Camera Solidification Correction & Refresh-Rate Crash Pitfall**
+   - **Problem (Symptom & Root Cause)**: Earlier docs falsely stated `boot_a` contained only the front camera (stale doc after 12-29 18:55 flash); also, manually switching refresh rate in System Settings triggered a display driver crash and reboot (root cause under investigation).
+   - **Solution (Method)**: Audited serial logs to record accurate dual-camera solidification on `boot_a`/`boot_b` while keeping post-reboot desktop verification explicitly marked unverified; shelved `ZhiyuRefresh.app` and documented keeping default `120 Hz`.
+   - **Update (Result & Status)**: Docs aligned with hardware state; post-reboot desktop dual-cam is **Pending Review (Unverified)** and manual refresh-rate switching is **Known Issue**.
 
 ---
 
-## Changelog
+### 2026-12-28 – 2026-12-29 (Baseline Flashing, Stage 3 Acceptance & Early Stage 4)
 
-### 2026-12-30 (v5 → v5.2 Upstream Backports, Liquid Glass Boot Menu & DSP Finalization)
-- **Dual-Camera Status Clarification**: Corrected the outdated note that `boot_a` held only the front camera; dual-camera was flashed to `boot_a` on **2026-12-29 18:55** and carried into 2026-12-30 v5/v5.1/v5.2 builds on `boot_a`/`boot_b` (serial confirms `Sm8750Camera` ready), while post-reboot desktop dual-camera testing remains **unverified / pending review**.
-- **Added / Fixed (All Listed Under Pending Independent Review)**:
-  - **Slot B Stage 0 Liquid Glass Dual-Boot Menu**: Blue/amber translucent cards, 6.87% dirty-rect partial refresh, flicker-free numeric countdown, AVB-signed on `boot_b`; cold-boot to macOS (24.7 s serial) & switch to stock Android 16 tested.
-  - **v5 Backports** (from OnePlus `v1.1.0` & Y700 `v1.0.2-elden`): TrustCache 5 → 6 for unified split touch keyboard (`ErhaiTouchKeyboard.app` + `erhai-osk`, retiring `EldenKeyboard`), Wi-Fi 120 s BG-scan fix + AWDL channel sync + RX error-ring/multi-buf/64-bit stats, cursor decoupling, video low-freq GPU governor, and LPM GPU ceiling `342 → 607 MHz`.
-  - **v5.1 Solidification**: AirDrop `en0` parent + `HiddenInterface=true` + `PINPairingAirDrop=false` (bidirectional AirDrop works, non-AWDL Wi-Fi download up to 548 Mbps; active AWDL still shows speed swings), plus `ZhiyuButtons` Power+VolDown screenshot & rotation-aware volume keys.
-  - **v5.2 Solidification**: Linear-light True Tone / Night Shift (`DpuUcsc`/`DpuNightShift`) and USB-C controller recovery (`Dwc3Gadget`), synced to both `boot_a` and `boot_b`.
-  - **System Preferences Fix Bundle (`sysfix`)**: Configured AirPlay, Screen Sharing, BLE GATT MTU=512, and Apple Music `noHLS` (pending dedicated on-device verification).
-  - **`zhiyu-dsp v2.5.6`**: Finalized 92 Hz HPF + 50–100% dynamic bass rollback + 0–75% loudness lift + `-3.2 dB` ceiling (math-simulated 0%–100%, hot-deployed; no standalone audio log).
-  - **Known Pitfall Added**: Manually changing refresh rate in System Settings triggers a display crash/reboot — stay on default `120 Hz`.
-- **Pending Follow-Up**: Post-reboot desktop dual-camera verification, `TurnipMetal` `Texture.mm` rebuild for Photo Booth, remaining OnePlus `v1.1.0` items (fast-charge reboot, BT sleep FIFO, `TurnipMetal 1.1.0`), brightness/ALS audit, USB-C peripheral I/O & DP Audio, and rear AF.
+1. **Bootloader Unlock & Zero-Modification Stock Backup (DSU GSI Root)**
+   - **Problem (Symptom & Root Cause)**: Wrong portal category failed unlock requests and email providers blocked binary unlock attachments; no public `TB378FC` 9008 Firehose exists, while stock `adb shell` lacked permission, both ABL `fastboot` and `fastbootd` refused `fetch`, and official OTA payloads were `BROTLI_BSDIFF` incremental patches.
+   - **Solution (Method)**: Used the tablet category and official CDN direct link for unlock; booted a temporary TrebleDroid Android 16 GSI via DSU for temporary `adb root` to read-only back up 9 critical partitions and full LUN GPTs with dual-side SHA-256 verification, then exited cleanly via `gsi_tool disable`.
+   - **Update (Result & Status)**: Offline stock partition backups (including `boot_b`) and full GPT backups archived — **Verified**.
 
-### 2026-12-29 (Initial Release & Early Stage 4 Sync)
-- Completed Plan B dual-boot baseline (128 GiB macOS 27.3 `26C62` + 80 GiB stock ZUXOS), local 18 s build loop, MicroSD, 9.4 A charge limit/bypass, 4K 60Hz DP, Wi-Fi 7 tuning, dual cameras (`boot_a` flashed at 18:55), auto-rotation daemon, `zhiyu-dsp v2.5`, and `Deskflow v1.27.0`.
+2. **Stock `.169`/`.278` Firmware Hash Adaptation & Cross-Slot Signature Audit**
+   - **Problem (Symptom & Root Cause)**: Stock `.169` firmware paired with upstream `.252` prebuilt kexts caused GPU/VPU load failures (`kIOReturnBadMedia` / `kErrFwPin`) because `gen80000_zap.mbn` and `vpu35_4v.mbn` differed in SHA-256 across 4 hardcoded checks; Slot A (`.278`) also required verification against empty partitions or TZ rejection.
+   - **Solution (Method)**: Updated all hardcoded hashes to match local firmware and rebuilt `Sm8750Gpu`/`Sm8750Video`/`Sm8750VideoService.bundle`; verified all 36 A/B partition pairs in DSU GSI (0 empty partitions) and confirmed byte-identical `zap`/`vpu`/Wi-Fi firmware across `.278` and `.169`.
+   - **Update (Result & Status)**: Adreno 830 GPU (`stage 15`, 1100 MHz) and VPU 3.5 (4K 10-bit HEVC) run with zero rejection across slots — **Verified**.
+
+3. **Plan B 128 GiB Partitioning & DSU Stream-Write (Bypassing Stock `fastbootd` Refusal)**
+   - **Problem (Symptom & Root Cause)**: After creating custom `entry 19 macos` (`0x2079DFB000`), stock userland `fastbootd` refused flashing with `Could not open partition` because stock SELinux/`fstab` policies block custom partition names.
+   - **Solution (Method)**: Preserved LUN 0 `entry 1..17` untouched, shrank `userdata` to 80 GiB, created `macos` (129.90 GiB, Apple APFS GUID), streamed 20.88 GiB of RAW sparse chunks in 21 SHA-256-verified batches via `dd` in DSU GSI root (skipping `DONT_CARE`), wrote the 4 KiB header, and passed 11-point readback verification; dry-booted via `fastboot boot` before flashing `boot_a` only and verifying A/B round-trip switching.
+   - **Update (Result & Status)**: 128 GiB macOS 27.3 (`26C62`, reported as 136 GB) + 80 GiB stock ZUXOS dual-boot cold-boots in ~55 s with verified A/B switching — **Verified**.
+
+4. **Local 18-Second Self-Build Pipeline (OrbStack Ubuntu 24.04 ARM64)**
+   - **Problem (Symptom & Root Cause)**: External cloud builds slowed Stage 4 driver debugging and iteration.
+   - **Solution (Method)**: Set up OrbStack ARM64 VM on Mac reusing verified `combined-seed.img`, `final.trustcache`, `zhiyu.adt`, and `.169` hash patches with `build-zhiyu.py`.
+   - **Update (Result & Status)**: Produces dry-boot `zhiyu-v2.img` and flashable `zhiyu-boot-v4.img` in ~18 s without touching the 128 GiB system volume — **Verified**.
+
+5. **Liquid Glass Touch Lock Screen (`EldenUnlock`) + Zero-TCC Virtual Keyboard HID (`ZhiyuTouch`)**
+   - **Problem (Symptom & Root Cause)**: Without a connected host PC, macOS lock screen blocked userland accessibility keyboards, preventing standalone password unlock.
+   - **Solution (Method)**: Injected `EldenVirtualKbdHID (0x4b42)` + zero-TCC control endpoint (`0x4b43`) in `ZhiyuTouch` and ported `EldenUnlock` for the `3504×2190` panel (5 ASan+UBSan unit tests passed).
+   - **Update (Result & Status)**: Flashed to `boot_a`; standalone PIN/gesture lock and unlock verified — **Verified**.
+
+6. **SCM Anti-Hang Patch (`3d363530`)**
+   - **Problem (Symptom & Root Cause)**: ~1 in 40 boots lost a CPU or hung on sleep because a CPU's first PSCI suspend overlapped a 2 ms secure-world call (such as DSP auth) and never woke.
+   - **Solution (Method)**: Merged OnePlus `3d363530` into both `Sm8750ScmLock.h` copies to hold an exit-latency lock during secure calls and rebuilt GPU/Video/ADSP kexts.
+   - **Update (Result & Status)**: Flashed to `boot_a`; baseline boot and sleep/wake stability confirmed — **Verified**.
+
+7. **Built-in MicroSD / TF Slot (`EldenSdhc` for BayHub BH201)**
+   - **Problem (Symptom & Root Cause)**: Initial port suffered cold-boot `step=read0` failures and 4-bit write `Data CRC Error (0x208000)` because TB378FC's BayHub BH201 fails 50 MHz `CMD6` without DLL tuning, 6/16 mA drive strength caused trace ringing, and `ldob8` powers the rear camera.
+   - **Solution (Method)**: Controlled `ldob9` only (`ldob8` untouched), enabled `0x260` bit24 feedback clock, used `GPIO55` card detect, skipped `CMD6` / BH201 config commands, restored stock `4 mA` drive strength, and expanded transfers to `256 KiB` with unrolled 32-bit PIO.
+   - **Update (Result & Status)**: Flashed to `boot_a`/`boot_b`; 0.1 s 4-bit 25 MHz init and ~10 MB/s APFS R/W with 0 I/O errors reported — **Pending Review (Tested)**.
+
+8. **80% Charge Limit / 40–60% / Pure Bypass (`ZhiyuCharge`)**
+   - **Problem (Symptom & Root Cause)**: Continuous plugged-in use stresses the battery, Y700's `13 A` limit does not match TB378FC, and full-charge 2 A trickle could overwrite the restore current limit.
+   - **Solution (Method)**: Read stock `9.4 A` limit from `ioreg`, whitelisted Qualcomm `battmgr` `prop=10` only, fixed the trickle overwrite edge case, and added 10% low-battery / 45°C thermal / shutdown restore guards plus menu-bar UI.
+   - **Update (Result & Status)**: Flashed to `boot_a`/`boot_b`; serial confirms menu-bar bypass activation (`val=0 result=0`); long-term cycling untested — **Pending Review (Tested)**.
+
+9. **USB-C 10Gbps Host + 4K 60Hz DisplayPort + Dock Sleep Protection**
+   - **Problem (Symptom & Root Cause)**: Initial port hit DP `PLL rail` errors (mismatch with zhiyu's 2-arg `sm8750_rpmh_proxy_arc` ABI), 4K 60Hz halved-rate black screen (missing widebus `kConfig2Wide`), and deep-sleep drops when docked.
+   - **Solution (Method)**: Verified `i2c3@0x0e` + `GPIO 61` and idle `LM4/LM5` from stock `dtbo_b`, adapted 2-arg RPMh ABI, enabled `kConfig2Wide` widebus, and merged dock sleep hold (0 extra `boot-args`).
+   - **Update (Result & Status)**: Flashed to `boot_a`/`boot_b`; lit KOIOS K2718UD `3840×2160 @ 60Hz` + 4K 10-bit HEVC with clean unplug `reclaim 1` (USB storage/peripheral I/O remains Unverified) — **Pending Review (Tested)**.
+
+10. **Wi-Fi 7 Initial Anti-Drop & Throughput Tuning (`ps=0` + RX Error Ring + Single-Cluster Copy)**
+    - **Problem (Symptom & Root Cause)**: Random disconnects (`in 0 kbit/s`), 53 ms cross-screen mouse jitter, and 0.6–4 Mbps on USTC speedtest — traced to WCN7860 firmware going deaf under `ps=1`, RX error-ring over-reading past empty slots, and ISP peering congestion to USTC (same-minute Mac & tablet both hit 65–67 Mbps on Cloudflare and 271 Mbps on LAN).
+    - **Solution (Method)**: Defaulted `sm8750-wifi-ps=0`, kept `phy=3`/`rxba=3`, merged `25c95c6e` RX error-ring stop and Y700 single-cluster `mbuf` copy (followed by v5/v5.1 AWDL & BG-scan fixes on 12-30).
+    - **Update (Result & Status)**: Flashed to `boot_a`; eliminated `ps=1` drops and 53 ms jitter (~2.5 ms gateway ping, 0% loss) — **Pending Review (Tested)**.
+
+11. **Dual Cameras (`GC08A8` Front + `OV13B10` Rear, 30 fps) & System Extension**
+    - **Problem (Symptom & Root Cause)**: No camera driver existed; TB378FC's rear sensor and pure SPMI PMIC power differ from Y700 (`S5KJNS` + external `WL2868C`), early ISP inverted the front feed and lacked vignette null-checks, and unsigned extensions failed without `TrustCache`.
+    - **Solution (Method)**: Verified `GC08A8` (`CSIPHY1`) and `OV13B10` (`CSIPHY5`) via stock DTBO + read-only I2C probe on stock SPMI PMIC (shared CSIPHY rails kept ON-only to avoid Wi-Fi interference), added `24 MiB` ping-pong buffers, fixed `rotate180=0` and null checks, and added `ErhaiCameraExtension` CDHash to `final.trustcache` (4 → 5 modules).
+    - **Update (Result & Status)**: Both cameras previewed & switched at 30 fps in QuickTime during zero-flash testing (rear fixed focus); flashed to `boot_a` on 12-29 18:55 and kept in 12-30 `boot_a`/`boot_b` (serial confirms ready), **post-reboot desktop verification still pending** — **Pending Review (Desktop Unverified)**.
+
+12. **Auto-Rotation (`sm8750-rotated`), Cross-Device Input (`Deskflow v1.27.0`) & Initial Speaker DSP (`zhiyu-dsp v2.5`)**
+    - **Problem (Symptom & Root Cause)**: macOS lacks native gravity rotation; Apple Universal Control is blocked by hardware attestation (and Deskflow's Qt6 GUI exited silently on tablet / multi-NIC Mac caused drops); quad speakers sounded thin without Android's closed-source Dolby DSP while free `eqMac` clipped easily.
+    - **Solution (Method)**: Built OnePlus `Sm8750Rotate` as an `arm64e` LaunchAgent; switched tablet Deskflow to headless `deskflow-core client` over fixed LAN IP; replaced `eqMac` with `BlackHole 2ch` + custom C++ `zhiyu-dsp v2.5` (superseded by `v2.5.6` on 12-30).
+    - **Update (Result & Status)**: All three deployed with auto-start and reported working, lacking standalone test logs — **Pending Review (No Standalone Log)**.
 
 ---
 
