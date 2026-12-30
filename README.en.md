@@ -56,7 +56,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Display Color & USB Recovery (v5.2)** | Linear-light True Tone / Night Shift (`DpuUcsc`) + USB-C controller recovery (`Dwc3Gadget`) | **Pending Review (Tested)** | Merged OnePlus `119e52ff`/`80c0c3d9`/`ab1b60ab` & `e87f1387`/`7035e4c4`; cold-boot serial confirms Night Shift routing & `Sm8750Dwc3: controller recovery`; visual accuracy & USB wedge edge cases pending |
 | **MicroSD / TF Slot** | Built-in SDHCI (`EldenSdhc`) R/W | **Pending Review (Tested)** | Adapted for TB378FC BayHub BH201 (`ldob9` only, `ldob8` untouched, 4 mA drive, 256 KiB transfers, 4-bit 25 MHz); serial consistently `READY`, reported **~10 MB/s** APFS R/W with 0 I/O errors |
 | **Battery Charge Limit** | 80% Charge Limit / 40–60% / Bypass (`ZhiyuCharge`) | **Pending Review (Tested)** | Calibrated to TB378FC stock `9.4 A`; menu-bar bypass verified over serial (long-term cycling & thermal edge cases unverified) |
-| **USB-C Host + 4K 60Hz Display** | Type-C 4K 60Hz DisplayPort + USB-C Host Reclaim + Dock Sleep Hold | **Pending Review (Tested)** | Verified KOIOS K2718UD `3840×2160 @ 60Hz` (widebus 60Hz) + 4K 10-bit HEVC decode + unplug reclaim (`reclaim 1`); actual USB drive/peripheral I/O remains Unverified |
+| **USB-C Host + 4K 60Hz Display** | Type-C 4K 60Hz DisplayPort + USB-C Host Reclaim + Dock Sleep Hold | **Pending Review (Tested)** | Verified KOIOS K2718UD `3840×2160 @ 60Hz` (widebus 60Hz) + 4K 10-bit HEVC decode + unplug reclaim (`reclaim 1`); USB-C external drive and external display verified working (2026-12-31) |
 | **Auto-Rotation Daemon** | Gravity auto-rotation (`sm8750-rotated`) | **Pending Review (No Standalone Log)** | Built `arm64e` daemon from OnePlus `Sm8750Rotate` as global LaunchAgent (0 extra `boot-args`); reported working with touch sync; lacks orientation lock UI |
 | **Speaker Real-Time DSP** | `BlackHole 2ch` + custom C++ DSP (`zhiyu-dsp v2.7`) | **Pending Review (Deployed / Simulated)** | Keeps all `v2.5.6` acoustic tuning (92 Hz protection HPF, 50–100% dynamic bass rollback, 0–75% gentle loudness lift, `-3.2 dB` brickwall ceiling; math sim 3/3 PASS) and adds `v2.7` two-stage idle auto-sleep (stops amps after 1 s silence / 3 s idle, releases `BlackHole` at 4 s to clear `coreaudiod`'s `PreventUserIdleSystemSleep` assertion) + `pmset` background wake cleanup |
 | **System Prefs Bundle (`sysfix`)** | AirPlay 1080p / Screen Sharing / BLE GATT MTU=512 / Apple Music AAC | **Pending Review (Configured)** | Applied 2026-12-30 from OnePlus `v1.1.0` guidance; AirPlay 1080p previously reported working, while Screen Sharing, Apple Music, and BLE MTU require dedicated hardware verification |
@@ -82,7 +82,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 | Feature | Notes |
 | :--- | :--- |
-| **USB-C Host Peripherals (Thumb Drives, SSDs, Card Readers, USB Hubs)** | Apple xHCI init, DP 4K 60Hz, and controller reclaim were tested; actual USB storage / peripheral I/O has not been tested yet. |
+| **USB-C Host Peripherals (Thumb Drives, SSDs, Card Readers, USB Hubs)** | Apple xHCI init, DP 4K 60Hz, and controller reclaim were tested; USB-C external drive verified working (2026-12-31). |
 | **DisplayPort Audio (DP Audio)** | Video output tested only; DP audio passthrough not tested. |
 | **Type-C Wired Audio (Digital / Analog)** | Not tested; analog headset requires dedicated WCD939x work. |
 | **Built-in Dual Microphones** | No standalone recording test logged yet. |
@@ -291,7 +291,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 9. **[Base from OnePlus/Y700 | 2-Arg RPMh ABI & `kConfig2Wide` TB378FC Adaptation] USB-C 10Gbps Host + 4K 60Hz DisplayPort + Dock Sleep Protection**
    - **Problem (Symptom & Root Cause)**: Initial port hit DP `PLL rail` errors (mismatch with zhiyu's 2-arg `sm8750_rpmh_proxy_arc` ABI), 4K 60Hz halved-rate black screen (missing widebus `kConfig2Wide`), and deep-sleep drops when docked.
    - **Solution (Method)**: Verified `i2c3@0x0e` + `GPIO 61` and idle `LM4/LM5` from stock `dtbo_b`, adapted 2-arg RPMh ABI, enabled `kConfig2Wide` widebus, and merged dock sleep hold (0 extra `boot-args`).
-   - **Update (Result & Status)**: Flashed to `boot_a`/`boot_b`; lit KOIOS K2718UD `3840×2160 @ 60Hz` + 4K 10-bit HEVC with clean unplug `reclaim 1` (USB storage/peripheral I/O remains Unverified) — **Pending Review (Tested)**.
+   - **Update (Result & Status)**: Flashed to `boot_a`/`boot_b`; lit KOIOS K2718UD `3840×2160 @ 60Hz` + 4K 10-bit HEVC with clean unplug `reclaim 1` (USB-C external drive verified 2026-12-31) — **Pending Review (Tested)**.
 
 10. **[Base from OnePlus/Y700 | Default `ps=0` TB378FC Fix] Wi-Fi 7 Initial Anti-Drop & Throughput Tuning (`ps=0` + RX Error Ring + Single-Cluster Copy)**
     - **Problem (Symptom & Root Cause)**: Random disconnects (`in 0 kbit/s`), 53 ms cross-screen mouse jitter, and 0.6–4 Mbps on USTC speedtest — traced to WCN7860 firmware going deaf under `ps=1`, RX error-ring over-reading past empty slots, and ISP peering congestion to USTC (same-minute Mac & tablet both hit 65–67 Mbps on Cloudflare and 271 Mbps on LAN).
