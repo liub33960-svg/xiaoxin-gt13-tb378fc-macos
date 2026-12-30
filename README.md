@@ -36,7 +36,7 @@
 | :--- | :--- | :---: | :--- |
 | **系统与启动** | 原生 macOS 27.3（`26C62`）独立冷启 + 128 GiB APFS | **已验证** | 阶段三基线已固化验证；15~16 秒串口就绪（加入 B 槽 Stage 0 选单含倒计时后约 24.7 秒）、约 55 秒拉起完整桌面（Dock/Finder），储存空间显示 136 GB（128 GiB 十进制换算）；**固定保持 27.3 (26C62)，不升 27.3.1** |
 | **双系统共存** | macOS 27.3 ↔ 原厂 ZUXOS 双系统互切 | **已验证** | 基线 Fastboot A/B 切槽往返实测通过，原厂安卓完好无损（2026-12-30 新增的免电脑 B 槽液态玻璃开机选单见下表「待复核」栏） |
-| **显示与图形** | 3504×2190 内屏（默认 120 Hz）+ Adreno 830 GPU + VPU 3.5 硬解 | **已验证** | 双 AW99706 背光正常，GPU `stage 15 (running)`（1100 MHz DCVS/ACD），实测 4K 10-bit HEVC 硬解输出（注：在系统设置中手动切刷新率已知会触发崩溃重启，见「已知问题」栏） |
+| **显示与图形** | 3504×2190 内屏（默认 120 Hz，DFPS 支持 144 Hz）+ Adreno 830 GPU + VPU 3.5 硬解 | **已验证** | 双 AW99706 背光正常，GPU `stage 15 (running)`（1100 MHz DCVS/ACD），实测 4K 10-bit HEVC 硬解输出；白底黑字红拖影已破案（关夜览+原彩消失），高刷滑动卡顿已精确定位并向 `TurnipMetal#60` 反馈（详见「已知问题」栏） |
 | **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），实测脱离电脑独立 PIN / 手势锁屏解锁 |
 | **基础无线连接** | Wi-Fi 7（WCN7860）+ 蓝牙 5.4 基础连接 | **已验证** | 基线可正常连接 Wi-Fi 与蓝牙（阶段四 v5/v5.1 Wi-Fi 稳态与 AirDrop 改进见下表「待复核」栏） |
 | **基础电源与休眠** | 基础充电、休眠唤醒与防睡死补丁（`3d363530`） | **已验证** | 基线充电、休眠与唤醒正常，已合入 SCM 防睡死补丁（80% 限充 / 纯旁路供电与低电量 607 MHz 见下表「待复核」栏） |
@@ -48,7 +48,8 @@
 
 | 类别 | 功能项 | 复核状态 | 实测证据与当前状态说明 |
 | :--- | :--- | :---: | :--- |
-| **免电脑双系统选单** | B 槽 Stage 0「极简液态玻璃」开机图形选单（2026-12-30 定版） | **待复核（已实测）** | 零重定位引导核（`7704 B`）+ CoreGraphics 渲染蓝黄透明玻璃双卡片 + 6.87% 局部刷新 + 5 秒无闪烁纯数字倒计时 + `SHA256_RSA4096` AVB 封装，已刷入 `boot_b`（`boot_a` 同步保留纯 macOS 引导，原厂 `boot_b` 离线备份可还原）；已实测冷启进 macOS（24.7s 串口全绿）与切入原厂 Android 16，待独立复核 |
+| **免电脑双系统选单** | B 槽 Stage 0「极简液态玻璃」开机图形选单（已同步 `v5.3-pr26`） | **待复核（已实测）** | 零重定位引导核（`7704 B`）+ CoreGraphics 渲染蓝黄透明玻璃双卡片 + 6.87% 局部刷新 + 5 秒无闪烁纯数字倒计时 + `SHA256_RSA4096` AVB 封装，已刷入 `boot_b`（`boot_a` 同步保留纯 macOS 引导，原厂 `boot_b` 离线备份可还原）；`v5.3-pr26` 独立冷启串口全绿（17.1s），切入原厂 Android 16 通过，待独立复核 |
+| **触控 SE-DMA + 显示时序 + GPU 显存池（`v5.3-pr26`）** | `ZhiyuTouch` GENI SE-DMA + `ZhiyuDisplay` 固定时序 + `Sm8750Thermal 6b110080` + `TurnipMetal PR #26` | **待复核（已实测）** | `ZhiyuTouch` 升级 QUP1 SE4 硬件 GENI SE-DMA（9.6 MHz，SMMU CB3 `smr=0x800000a3`），SPI 读取 **`1376 us → 149 us`**（-89.2%，`0` 失败），开机固件加载快 10.2×；`ZhiyuDisplay` 移除误报 VRR 补丁恢复固定时序契约（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；合入一加 `6b110080` 与 `TurnipMetal PR #26`（memoryless 池 `2s → 15s` + 压力回收，TrustCache 6→7）；已固化 `boot_a`/`boot_b`，待长期复核 |
 | **共用拆分触控软键盘** | `ErhaiTouchKeyboard.app` + `erhai-osk`（v5 合入一加 `v1.1.0`） | **待复核（已实测）** | TrustCache 扩容（5 → 6 模块），取代旧版 `EldenKeyboard.app`；实现锁屏/登录页与桌面共用同一原生触控键盘，支持横屏长按收起键拆分为左右两半；v5 免刷与冷启串口通过，长测兼容性待复核 |
 | **双摄像头（前摄 + 后摄）** | 前置 `GC08A8`（8MP 30fps）+ 后置 `OV13B10`（13MP 30fps） | **待复核（已刷入 `boot_a`/`boot_b`，重启进桌面双摄未验证）** | 纯高通原厂 SPMI PMIC 按需供电；免刷测试中 QuickTime Player 前后双摄 30fps 预览与切换正常（后摄定焦）。**固化进展**：双摄镜像已于 **2026-12-29 18:55** 刷入 `boot_a`，并于 2026-12-30 随 v5/v5.1/v5.2 同步保留在 `boot_a` 与 `boot_b` 中（冷启串口确认 `Sm8750Camera: stage 7: ready for live streams`），**但重启进入桌面后的前后双摄实测切换尚未验证**，仍按待复核标注 |
 | **Wi-Fi 7 与 AirDrop（v5 + v5.1）** | 禁 120s 后台全频扫频 + AWDL 信道调度 + `en0` 父接口 + `HiddenInterface` + RX 链修复 | **待复核（已实测）** | 维持 `ps=0` 防断网、合并 RX 错误环/多缓冲/64 位计数修复，合入一加 `d86c31cb`/`6c62c82c`/`67acb65c`/`c2646ec6` 并放行 `awdl0`；实测双向隔空投送可互传、无 AWDL 跳频时 Wi-Fi 下行最高达 548 Mbps；但抓包日志显示 AWDL 活跃期速率仍存在波动，需独立长测复核 |
@@ -59,7 +60,7 @@
 | **电池保护（80% 限充）** | 80% 限充 / 40–60% / 纯旁路供电（`ZhiyuCharge`） | **待复核（已实测）** | 校准至小新原厂 `9.4 A` 上限；串口实证菜单栏切纯旁路供电生效（80%/40–60% 长期循环与温控/低电边界未长测），待复核 |
 | **USB-C 主机 + 4K 60Hz 外接屏** | Type-C 4K 60Hz 外接显示器（DP）+ 主机控制器热回收 + 防深睡锁 | **待复核（已实测）** | 点亮 KOIOS K2718UD `3840×2160 @ 60Hz`（widebus 满血 60Hz）+ 4K 10-bit HEVC 硬解，拔线回收控制器（`reclaim 1`）并释放防深睡锁（实插 U 盘/硬盘等外设读写仍属未验证），待复核 |
 | **重力感应自动旋屏** | 用户态自动旋屏守护（`sm8750-rotated`） | **待复核（无独立日志）** | 基于一加 `Sm8750Rotate` 编译 `arm64e` 守护并配置全局 LaunchAgent（0 字节 `boot-args`）；反馈横竖屏切换与触控坐标同步通过，缺独立日志与方向锁定 UI，待复核 |
-| **外放实时 DSP 音效引擎** | `BlackHole 2ch` + 自研原生 C++ DSP（`zhiyu-dsp v2.5.6`） | **待复核（已部署/仿真验算）** | 2026-12-30 迭代定版 `v2.5.6`：92 Hz 保护高通 + 50–100% 动态自适应低音防破音 + 0–75% 温和前置音量提亮 + `-3.2 dB` 硬限幅，0%–100% 仿真验算 3/3 PASS 并已热更新至平板（可切回原生 `Speaker` 随时对比），缺独立音频实测日志，待复核 |
+| **外放实时 DSP 音效引擎** | `BlackHole 2ch` + 自研原生 C++ DSP（`zhiyu-dsp v2.7`） | **待复核（已部署/仿真验算）** | 保留 `v2.5.6` 音质参数（92 Hz 保护高通 + 50–100% 动态自适应低音防破音 + 0–75% 温和前置提亮 + `-3.2 dB` 硬限幅，0%–100% 仿真 3/3 PASS），`v2.7` 新增两级静音自动休眠（静音 1s/无音频 3s 断功放，4s 释放 `BlackHole` 消除锁屏 `coreaudiod` 阻止休眠锁）并配 `pmset` 清理后台唤醒，已热更新部署，缺独立音频实测日志，待复核 |
 | **系统级偏好修复合集（`sysfix`）** | AirPlay 1080p 防黑屏 / 屏幕共享防黑屏 / 蓝牙 BLE MTU=512 / Apple Music AAC | **待复核（已配置）** | 2026-12-30 参考一加 `v1.1.0` 写入系统偏好；AirPlay 1080p 无线副屏此前已有反馈，屏幕共享 / Apple Music / BLE 外设 MTU 待真机专项复核 |
 | **跨屏键鼠与剪贴板共享** | 开源 `Deskflow v1.27.0`（替代原生通用控制） | **待复核（无独立日志）** | 平板端用无界面 `deskflow-core client` + LaunchAgent 连接 Mac 服务端（固定局域网 IP）；反馈跨屏穿梭、键鼠输入与双向剪贴板互通正常，缺独立日志，待复核 |
 
@@ -67,7 +68,9 @@
 
 | 功能项 | 现状与原因说明 |
 | :--- | :--- |
-| **系统设置手动切换刷新率** | **避坑**：实测在「系统设置 → 显示器」中手动切换刷新率会触发显示驱动崩溃重启，**请保持默认 `120 Hz` 切勿手动切换** |
+| **白底黑字滚动红拖影（已破案）** | **已定位并解决**：已逐字节核对原厂 `dtbo`/`msm_drm`/`qdcm`（无隐藏 Overdrive/背光差异），且 `v5.3-pr26` 已包含一加 `DpuUcsc` 线性光修复（`80c0c3d9` + `ab1b60ab`）。实测在「系统设置 → 显示器」**同时关闭「夜览（Night Shift）」与「原彩（True Tone）」后，红拖影完全消失**；开启任一项会触发 `DpuUcsc` 暖色温矩阵，在 CSOT NT36526 KSF 红粉广色域 LCD 上放大红通道。日常保持关闭两项即可零红拖影 |
+| **`3504×2190` 高刷滑动/拖窗微卡顿（已精确定位）** | **根因已锁定至 GPU 合成重帧 + DCVS 调频**：已逐一排除原厂面板过驱、触控 SPI 阻塞（SE-DMA 降至 `149 us`，拖窗口 DPU 达 `109.2~114.2 fps`）、CPU 锁频、字体平滑/ICC/降低透明度。144 Hz `zhiyu_trace` 证实浏览器 `rAF = 143.4 Hz`、DPU 零丢帧（`Sub=404 → Shown=404`），掉帧发生在 WindowServer `Sub`（3 秒 `>10 ms` 共 36 次跳帧至 `13.89 ms`，对应 `GpuFrame work_us p50=3225 us, max=4074 us`）。免刷单测上游 `TurnipMetal PR #4`（UBWC fast-clear）后：`work_us p50` 虽降（`2632 → 1974 / 2419 us`），但重帧 **`p95` 从 `4684 us` 恶化至 `6703 us`（max `6796 us`，第 2 轮 `5667 / 5756 us`）**、**GPU 频率封顶 `734 MHz`**（基线 `160~1100 MHz`）、**`Sub_iv p50` 从 `7.0 ms` 锁回 `16.62 / 16.56 ms`（60 Hz）**，故暂不合入固化，已向上游提交 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 请教与 `PR #29 / #36` 组合及 DCVS 频率 floor |
+| **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
 | **Photo Booth 实时预览** | 实时预览黑屏（拍照成片正常）；**借自 Y700 四代（Wave 18）**的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`）已在本地源码起草，但**尚未重新编译部署与验证** |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
 | **重力旋屏方向锁定菜单栏** | `sm8750-rotated` 自动旋屏守护已部署，暂缺图形化方向锁定菜单栏开关 |
@@ -99,11 +102,11 @@
 
 ### 1. 小新 GT13（TB378FC）独有更新（上游 zhiyu / Y700 / 一加均没有）
 
-1. **自研外放实时动态 DSP 音效引擎（`zhiyu-dsp v2.5 → v2.5.6`）** — *纯本机原创算法与程序（仅借用开源 `BlackHole 2ch` 做音频路由）*
-   - **为何独有**：上游 `zhiyu`、Y700 与一加均仅提供基础扬声器输出驱动，均无面向超薄四扬声器的用户态动态防破音类杜比 DSP 引擎。
-   - **问题**：四颗 `AW88480` 功放与原厂配置正常，但 macOS 缺少安卓独占的闭源杜比全景声 DSP 导致声场单薄；免费版 `eqMac` 仅静态 EQ 易破音；初版 `v2.5` 实听又暴露音量前半段变化过小、70%–100% 重鼓点下固定 `+11.2 dB` 低音顶爆超薄振膜行程导致削波破音。
-   - **解法**：编写纯原生 `arm64` C++ 实时引擎（零第三方依赖），采用 `BlackHole 2ch` 接管原生音量条 + 4 级左右不对称全通 3D 扩散器；经多轮迭代与数学仿真定版 `v2.5.6`：92 Hz 保护高通 + 50%–100% 动态自适应低音回落（`+11.2 dB` → `+3.7 dB`）+ 0%–75% 温和前置提亮（25% 峰 `+7.2 dB`，80%–100% 归 `0 dB` 零底噪）+ `-3.2 dB` 前瞻硬限幅。
-   - **结果**：0%–100% 全档位仿真验算 3/3 PASS 并已热更新部署至平板（切回原生 `Speaker` 可随时对比），缺独立客观音频实测日志 —— **待复核（已部署/仿真验算）**。
+1. **自研外放实时动态 DSP 音效引擎（`zhiyu-dsp v2.5 → v2.7`）** — *纯本机原创算法与程序（仅借用开源 `BlackHole 2ch` 做音频路由）*
+   - **为何独有**：上游 `zhiyu`、Y700 与一加均仅提供基础扬声器输出驱动，均无面向超薄四扬声器的用户态动态防破音类杜比 DSP 引擎，也无两级静音释放 `coreaudiod` 休眠锁逻辑。
+   - **问题**：四颗 `AW88480` 功放与原厂配置正常，但 macOS 缺少安卓独占的闭源杜比全景声 DSP 导致声场单薄；免费版 `eqMac` 仅静态 EQ 易破音；初版 `v2.5` 实听暴露音量前半段变化过小与 70%–100% 鼓点削波破音；常驻音频流还会导致 `coreaudiod` 持有 `PreventUserIdleSystemSleep` 拖高锁屏待机功耗。
+   - **解法**：编写纯原生 `arm64` C++ 实时引擎（零第三方依赖），采用 `BlackHole 2ch` 接管原生音量条 + 4 级左右不对称全通 3D 扩散器；`v2.5.6` 定版 92 Hz 保护高通 + 50%–100% 动态自适应低音回落（`+11.2 dB` → `+3.7 dB`）+ 0%–75% 温和前置提亮（25% 峰 `+7.2 dB`，80%–100% 归 `0 dB` 零底噪）+ `-3.2 dB` 硬限幅；`v2.7` 在 100% 保留音质参数下新增两级静音自动休眠（静音 1s/无音频 3s 停功放，4s 释放 `BlackHole` 进 0% CPU 休眠）并配合 `pmset` 关闭锁屏后台网络唤醒。
+   - **结果**：0%–100% 全档位仿真验算 3/3 PASS 且 `v2.7` 已热更新部署至平板（播放唤醒正常、切回原生 `Speaker` 可随时对比），缺独立客观音频与过夜待机实测日志 —— **待复核（已部署/仿真验算）**。
 
 2. **零 UEFI 架构下的 B 槽 Stage 0「极简液态玻璃」开机图形选单（`stage0_bento_zhiyu` + `render_glass_menu.swift` + AVB 封装）** — *图形选单与 B 槽合包方案本机独创（注：ARM64 零重定位入口寄存器保存与 SPMI v7 按键轮询思路参考一加 `boot/stage0/stage0.c` 及 SunUEFI / UniXNU）*
    - **为何独有**：`zhiyu-macos` 采用零 UEFI 裸机 `shim/` 启动链且无任何开机选单；Y700 的 3K 触控选单强依赖 UEFI + ESP 分区，架构与小新完全不兼容；一加 `stage0.c` 仅作无界面跳转 BootShim/UEFI，不含裸机帧缓冲图形界面，也未涉及小新 A/B 槽跨版本数据绑定问题。
@@ -141,12 +144,18 @@
    - **解法**：通过 DSU 临时启 TrebleDroid GSI 获取 `adb root`，零修改原厂分区完成 9 关键分区 + 全盘 GPT 双边校验备份；严保 `entry 1..17` 划出 80 GiB `userdata` + 129.90 GiB `macos`（`0x2079DFB000`）；编写流式脚本跳过 `DONT_CARE` 分 21 批校验 SHA-256 直写 `/dev/block/by-name/macos` 并通过 11 点读回校验。
    - **结果**：落地 128 GiB 原生 macOS 27.3 + 80 GiB 原厂 ZUXOS 双系统基线，独立冷启 ~55s 进桌面且 A/B 互切完好 —— **已验证**。
 
-8. **TB378FC 移植专属板级排障与实用 Workaround 合集（DP ABI/widebus + WCN7860 `ps=0` + `deskflow-core` 无界面直连 + 刷新率崩溃避坑）** — *板级问题定位与适配为本机独有（注：DP/USB-C/Wi-Fi 驱动底座借自一加与 Y700，跨屏软件为开源 `Deskflow v1.27.0`）*
+8. **TB378FC 移植专属板级排障与实用 Workaround 合集（DP ABI/widebus + WCN7860 `ps=0` + `deskflow-core` 无界面直连 + `ZhiyuDisplay` 固定时序修复）** — *板级问题定位与适配为本机独有（注：DP/USB-C/Wi-Fi 驱动底座借自一加与 Y700，跨屏软件为开源 `Deskflow v1.27.0`）*
    - **问题与解法**：
      1. **DP `PLL rail` 报错与 4K 60Hz 腰斩黑屏**：移植上游 DP 时定位为 `zhiyu` 内核 `sm8750_rpmh_proxy_arc` 仅接受 2 参数 ABI，且 `DpuOutput.h` 未开 widebus；适配 2 参数 ABI 并启用 `kConfig2Wide` 后成功点亮 KOIOS K2718UD `3840×2160 @ 60Hz`（**待复核**）；
      2. **小新 WCN7860 `ps=1` 下行失聪断网**：实测定位本机开 `ps=1` 必现 `in 0 kbit/s` 断网与 53 ms 跨屏鼠标抖动，将内核默认 `sm8750-wifi-ps` 改为 `0` 并配合同刻 Mac 对照排除宽带线路误判（**待复核**）；
      3. **平板端 `Deskflow` Qt6 GUI 静默退出与 Mac 多网卡断连**：改用无界面 `deskflow-core client` + LaunchAgent 直连固定局域网 IP 替代不可用的苹果「通用控制」（**待复核**）；
-     4. **系统设置手动切刷新率崩溃重启**：实机踩坑定位该风险，文档显眼警示保持默认 `120 Hz` 勿手动切换（**已知问题**）。
+     4. **`ZhiyuDisplay` 切 144 Hz 崩溃修复**：移除此前误报 VRR 范围的补丁，恢复上游固定时序契约（`min = max = 0x2222222`），经 `ZhiyuRefresh` 切真 144 Hz 不再崩溃（**待复核**）。
+
+9. **TB378FC `NT36526E` 触控 QUP1 SE4 硬件 GENI SE-DMA 板级适配 + `3504×2190` 红拖影破案与高刷卡顿全链路取证（含 `TurnipMetal PR #4` 高分屏实测）** — *小新 SMMU CB3 硬件适配、原厂面板/背光/QDCM 全链路取证与 `3504×2190` 实测定位为本机独有（注：GENI SE-DMA 思路参考 Y700 四代，热调度 `6b110080` 来自一加，`PR #26`/`PR #4` 来自 `yzddmr6/TurnipMetal`）*
+   - **为何独有**：上游 `zhiyu-macos` 的 `NT36526E` 仍走 bit-bang SPI（均值 `1376 us`），且各上游均无针对 `TB378FC` CSOT `NT36526` `3504×2190` 面板的 `dtbo`/`msm_drm`/`qdcm` 逐字节过驱审计、夜览/原彩红拖影实证以及 `TurnipMetal PR #4` 高分屏回归实测。
+   - **问题**：`3504×2190` 下滑动网页/拖窗体感卡顿且白底黑字带红拖影。
+   - **解法**：① 为 `ZhiyuTouch` 落地 QUP1 SE4 硬件 GENI SE-DMA（9.6 MHz，独立 Stage-1 SMMU CB3 `smr=0x800000a3`，失败自动回退 bit-bang）；② 解包逐字节核验本机原厂 `dtbo_b`/`vendor_boot_b`（`msm_drm.ko` 8 张 `AW99706B` 表）/`vendor_b`（QDCM JSON）彻底排除面板过驱与背光寄存器差异；③ 实测破案红拖影（关闭夜览+原彩完全消失）；④ 用 `zhiyu_trace` 与免刷 `TurnipMetal PR #4` 锁定卡顿根因（`p95: 4684 → 6703 us`、GPU 封顶 `734 MHz`、`Sub_iv: 7.0 → 16.6 ms`），避免误合入并将脱敏证据提交上游 [`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)。
+   - **结果**：触控 SPI `1376 → 149 us`（-89.2%，`0` 失败），桌面拖窗口达 `109.2~114.2 fps`（96% 满帧），红拖影彻底解决；`v5.3-pr26` 已固化 `boot_a`/`boot_b`，`PR #4` 暂不合入待上游回复 —— **红拖影已破案；`v5.3-pr26` 待复核；卡顿待上游联动**。
 
 ---
 
@@ -160,10 +169,11 @@
 | 同上（一加 `v1.0.0` ~ `v1.1.0`） | Wi-Fi 与 AirDrop 修复套件：`d86c31cb`（去 120s 扫频）、`6c62c82c`（AWDL 信道调度）、`67acb65c`（`en0` 父接口）、`c2646ec6`（`HiddenInterface`）、`25c95c6e`/`688ca69e`/`d9254280`（RX 环/多缓冲/64 位计数） | 原样编入，叠加本机 `ps=0` 防断网默认关闭 | **待复核** |
 | 同上（一加 `v1.1.0`） | 指针解耦 `d3420119`、GPU 视频低频省电 `3b47a26e`/`c457af4a`、低电量 607 MHz `67ddc545` | 原样合入 | **待复核** |
 | 同上（一加 `v1.1.0`） | 物理组合截屏与音量键随旋屏对调 `eab7b85c`/`99331e48`/`99d2b9a1`（`KeyCombo.h`） | 移植至 `ZhiyuButtons` | **待复核** |
-| 同上（一加 `v1.1.0`） | 原彩/夜览线性光计算 `DpuUcsc`（`119e52ff`/`80c0c3d9`/`ab1b60ab`）与 USB-C 控制器恢复 `Dwc3Gadget`（`e87f1387`/`7035e4c4`） | 原样合入 | **待复核** |
+| 同上（一加 `v1.1.0`） | 原彩/夜览线性光计算 `DpuUcsc`（`119e52ff`/`80c0c3d9`/`ab1b60ab`）、USB-C 控制器恢复 `Dwc3Gadget`（`e87f1387`/`7035e4c4`）、热调度被抢占保留 `UTIL_EST`（`Sm8750Thermal` `6b110080`） | 原样合入（`6b110080` 随 `v5.3` 合入） | **待复核** |
+| **[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)**（独立 Metal 驱动仓） | `PR #26`（memoryless 显存池空闲保留 `2s → 15s` + 内存压力回收）；免刷对照评估 `PR #4`（UBWC fast-clear，暂未合入） | `PR #26` 原样合入并本地编译打包 `TurnipMetal.bundle` 固化至 `v5.3-pr26`（TrustCache 6→7）；`PR #4` 因高分屏 `p95` 退化暂缓并反馈至 [`#60`](https://github.com/yzddmr6/TurnipMetal/issues/60) | **`PR #26` 待复核；`PR #4` 暂缓** |
 | 同上（一加 `v1.0.0` ~ `v1.1.0`） | USB-C 主机（`Sm8750UsbHost`/`Sm8750XhciHost`）与 DP（`Sm8750Dp`）驱动底座、`Sm8750Camera` ISP 与扩展底座、重力旋屏守护 `Sm8750Rotate`、`sysfix` 系统偏好方案、`boot/stage0/stage0.c` 入口跳转与 SPMI 轮询思路 | 底座/方案借用；USB/DP、双摄与 B 槽液态玻璃选单叠加了上节所述小新独有开发 | **待复核** |
 | **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)**（`v1.0.0` ~ `v1.0.2-elden`） | 液态玻璃触控锁屏 `EldenUnlock` + 内核免权限虚拟键盘 HID `EldenVirtualKbdHID` | 适配 `3504×2190` 面板与小新 `Sm8750Policy`、补接管守护 | **已验证** |
-| 同上（Y700 四代） | 内置 TF 卡驱动底座 `EldenSdhc`（含 `ldob9` 不碰 `ldob8` 原则）、80% 限充/旁路架构思路、外接扩展坞防深睡锁、Wi-Fi 单簇 `mbuf` 直拷、旧版 `EldenKeyboard.app`（已退役） | 底座借用；TF 卡与限充叠加了上节所述 BH201 4 mA/跳 `CMD6`/256 KiB 与 `9.4 A`/涓流修复 | **待复核** |
+| 同上（Y700 四代） | `EldenSdhc` 驱动底座（含 `ldob9` 不碰 `ldob8` 原则）、QUP1 SE4 触控 GENI SE-DMA 思路、80% 限充/旁路架构思路、外接扩展坞防深睡锁、Wi-Fi 单簇 `mbuf` 直拷、旧版 `EldenKeyboard.app`（已退役） | 底座/思路借用；TF 卡 BH201、小新 `NT36526E` SE-DMA SMMU CB3 适配与 `9.4 A`/涓流修复为小新独有 | **待复核** |
 | 同上（Y700 四代 Wave 18） | Photo Booth 实时预览黑屏的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`） | 本地源码已按上游补丁起草，**尚未重新编译部署** | **已知问题（待编测）** |
 | **UniXNU**（Leo Zhang / 小米平板 8 Pro） | SM8750 原生 macOS 早期核心驱动源头与 Stage 0 选择器历史渊源 | 经一加/Y700/zhiyu 间接承继 | 上游源头 |
 | **第三方开源工具** | `TrebleDroid Android 16 GSI`（DSU 临时 root）、`BlackHole 2ch v0.7.1`（虚拟声卡路由）、`Deskflow v1.27.0`（跨屏键鼠剪贴板）、`OrbStack`（Mac 本地 ARM64 编译环境） | 作为运行或构建基础工具组合使用 | 工具依赖 |
@@ -188,6 +198,25 @@
 ## 更新日志
 
 > **记录规范**：每一项更新（含今日与此前所有阶段）均按「**来源标签 + 问题（具体现象与根因）→ 解决（方法）→ 更新（结果与验证状态）**」如实说明，绝不把借自上游的内容写成原创。
+
+### 2026-12-30 晚 ~ 2026-12-31（`v5.3-pr26` 固化、红拖影破案、卡顿精确定位与 `TurnipMetal#60`、`zhiyu-dsp v2.7` 休眠修复）
+
+1. **【触控 SE-DMA 思路借自 Y700 四代 + 小新 SMMU CB3 适配 / 热调度借自一加 `6b110080` / 显存池借自 `TurnipMetal PR #26`】`v5.3 → v5.3-pr26` 正式固化（触控提速 9.2× + 固定时序修 144Hz 崩溃 + 15s 显存池）**
+   - **问题（现象与根因）**：① `ZhiyuTouch` 旧版 bit-bang SPI 单次读取耗时 `1376 us`（max `3452 us`），手指滚动网页被锁死在 `50.7~59.7 fps`；② 此前误报 VRR 范围的补丁导致切换 144 Hz 崩溃重启；③ `TurnipMetal` 旧版 `memoryless` 显存池仅空闲保留 `2 s`，停顿后重绘易触发重建尖峰。
+   - **解决（方法）**：① 为 `ZhiyuTouch` 移植落地 QUP1 SE4 硬件 GENI SE-DMA（9.6 MHz，独立 Stage-1 SMMU CB3 `smr=0x800000a3`，失败自动回退 bit-bang）；② `ZhiyuDisplay` 恢复上游固定时序契约（`min = max = 0x2222222`）；③ `Sm8750Thermal` 合入一加 `6b110080`（被抢占线程保留 `UTIL_EST`）；④ 本机编译合入 `TurnipMetal PR #26`（`memoryless` 池 `2s → 15s` + 压力回收）重打 `Project` APFS 卷并将新 CDHash 写入 `final.trustcache`（6→7 模块）。
+   - **更新（结果与验证状态）**：固化至 `boot_b`（极简液态玻璃双系统 AVB `SHA256_RSA4096`）与 `boot_a`（纯 macOS 备份），独立冷启 `17.1s` 串口全绿 0 panic；触控 SPI 均值 **`1376 → 149 us`**（-89.2%，`0` 失败）、开机触控固件快 10.2×、桌面拖窗口实测 **`109.2~114.2 fps`**（96% 满帧），经 `ZhiyuRefresh` 切真 144 Hz 不再崩溃 —— **待复核（已实测）**。
+
+2. **【小新 GT13 独有全链路取证与对比实测｜`PR #4` 来自 `yzddmr6/TurnipMetal#4`】白底黑字红拖影破案 + `3504×2190` 卡顿精确定位与上游 Issue 反馈**
+   - **问题（现象与根因）**：同机原厂 Android 无红影无卡顿，而 macOS 27.3 滑动白底黑字有明显红拖影且存在高刷微卡顿。
+   - **解决（方法）**：① 解包逐字节核对本机原厂 `dtbo_b`、`vendor_boot_b`（`msm_drm.ko` 8 张 `AW99706B` 寄存器表）与 `vendor_b`（QDCM JSON），彻底排除隐藏 Overdrive 或背光初始化差异；② 实机逐项排除 CPU 锁最高频、字体平滑、ICC 描述文件、降低透明度与冷唤醒重发面板序列，最终定位**同时关闭「夜览（Night Shift）」与「原彩（True Tone）」后红拖影完全消失**（开启任一项即触发 `DpuUcsc` 暖色温矩阵，在 CSOT NT36526 KSF 广色域 LCD 上突出红通道）；③ 144 Hz `zhiyu_trace` 定位真实掉帧点在 WindowServer `Sub`（`rAF=143.4 Hz`，DPU `404→404` 零丢帧，但 `GpuFrame work_us p50=3225 us, max=4074 us` 逼近周期上限）；④ 免刷单测上游 `TurnipMetal PR #4`（UBWC fast-clear，不动分区），对比发现虽降低 `work_us p50`（`2632 → 1974 / 2419 us`），但重帧 **`p95` 从 `4684 us` 恶化至 `6703 us`（max `6796 us`，第 2 轮 `5667 / 5756 us`）**、**GPU 频率封顶 `734 MHz`**（基线 `160~1100 MHz`）、**`Sub_iv p50` 从 `7.0 ms` 锁回 `16.62 / 16.56 ms`（60 Hz）**。
+   - **更新（结果与验证状态）**：红拖影已彻底破案（日常关夜览+原彩即可零红影）；`PR #4` 因长尾退化与锁 60 Hz 暂不合入固化，已将完整脱敏数据与排障记录提交至 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 请教是否须与 `PR #29 / #36` 配套及 DCVS 频率 floor —— **红拖影已破案；卡顿已精确定位待上游联动**。
+
+3. **【小新纯原创｜借用开源 `BlackHole 2ch` 路由】`zhiyu-dsp v2.7` 两级静音自动休眠与锁屏待机高功耗修复**
+   - **问题（现象与根因）**：底层实证已启用真 `s2idle state=3`（GPU/UFS/DPU/Wi-Fi 均进入深度省电），但锁屏待机功耗偏高；定位根因为用户态 `zhiyu-dsp` 常驻音频流使 `coreaudiod` 持 `PreventUserIdleSystemSleep` 锁，叠加 `powernap`/`tcpkeepalive` 致 27 分钟高频 RTC 唤醒 147 次。
+   - **解决（方法）**：保留 `v2.5.6` 全部音质参数升级 `zhiyu-dsp` 至 `v2.7`，静音 1s / 无音频 3s 自动停硬件扬声器与功放、4s 无客户端自动释放 `BlackHole` 进 0% CPU 休眠并清除 `coreaudiod` 休眠锁，有声毫秒级唤醒；平板执行 `pmset -a powernap 0 tcpkeepalive 0 ttyskeepawake 0 proximitywake 0`。
+   - **更新（结果与验证状态）**：已热更新上线且播放唤醒正常，过夜深睡长测待复核 —— **待复核（已实测）**。
+
+---
 
 ### 2026-12-30（液态玻璃双系统选单、v5 → v5.2 上游精华合入、`sysfix`、`zhiyu-dsp v2.5.6` 与双摄状态纠偏）
 
@@ -307,7 +336,7 @@
 **系统版本策略：固定保持 macOS 27.3（`26C62`）、不升级 macOS 27.3.1**（避免重做 128 GiB 系统盘）。
 
 - **P0（收尾立即可做）**：补齐**重启进桌面后的双摄预览与切换验证**；编译部署借自 Y700 四代（Wave 18）、本地已起草 3 行的 `TurnipMetal` `Texture.mm` 补丁修复 Photo Booth 实时预览黑屏（同步评估 `TurnipMetal 1.1.0`）。
-- **P1（核心日常体验复核与上游跟进）**：逐项补齐 2026-12-30 新增项（`sysfix` / `zhiyu-dsp v2.5.6` / 物理按键 / 原彩夜览 / USB 恢复 / B 槽选单）独立复核；排查屏幕亮度曲线、ALS 自动亮度与手动切刷新率崩溃重启；评估合入一加 `v1.1.0` 其余未合入补丁（快充重启不掉 5W、蓝牙睡死 FIFO、XProtect/实况文本等）；补齐旋屏方向锁定菜单栏开关。
+- **P1（核心日常体验复核与上游跟进）**：跟进 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 上游反馈（评估 `TurnipMetal PR #4 / #29 / #36` 组合与 DCVS 频率 floor 改善 `3504×2190` 重帧长尾）；逐项补齐 2026-12-30/31 新增项（`v5.3-pr26` / `sysfix` / `zhiyu-dsp v2.7` 过夜待机 / 物理按键 / 原彩夜览 / USB 恢复 / B 槽选单）独立复核；核查屏幕亮度曲线、ALS 自动亮度与刷新率切换边界；评估合入一加 `v1.1.0` 其余未合入补丁（快充重启不掉 5W、蓝牙睡死 FIFO、XProtect/实况文本等）；补齐旋屏方向锁定菜单栏开关。
 - **P2（后续进阶探索）**：后摄自动对焦（AF）与色彩校准、USB-C 外设实插读写与 DP 音频、UFS WriteBooster 调优、后置闪光灯。
 
 > 完整进度与待办拆解请见：[docs/状态与路线图.md](./docs/状态与路线图.md)。
@@ -322,8 +351,8 @@
    —— 小新 Pro GT 13（`zhiyu` / `TB378FC`）原生 macOS 移植底子、零 UEFI 裸机 `shim/`、整机板级驱动与设备树来源。
 2. **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)**（Y700 四代，上游最新 `v1.0.2-elden`）
    —— 同为 SM8750P 平板平台，为本项目提供了内置 TF 卡 `EldenSdhc`、软键盘与触控锁屏 `EldenUnlock`、限充/旁路供电、Wi-Fi 单簇拷贝、防深睡与双摄移植的关键代码和思路参考。
-3. **[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)**（一加 Pad 2 Pro，上游最新 `v1.1.0`）
-   —— 骁龙 8 至尊版（SM8750）运行原生 macOS 的上游核心驱动基建（Adreno 830 / TurnipMetal、VPU 3.5、DPU 线性光/夜览、USB-C 主机/DP/恢复、Wi-Fi/AirDrop/蓝牙、共用拆分软键盘 `erhai-osk`、自动旋屏、物理按键、防睡死补丁等）。
+3. **[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)**（一加 Pad 2 Pro，上游最新 `v1.1.0`）与 **[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)**（独立 Metal 驱动仓）
+   —— 骁龙 8 至尊版（SM8750）运行原生 macOS 的上游核心驱动基建（Adreno 830 / TurnipMetal 及 `PR #26` 等优化、VPU 3.5、DPU 线性光/夜览、USB-C 主机/DP/恢复、Wi-Fi/AirDrop/蓝牙、共用拆分软键盘 `erhai-osk`、自动旋屏、物理按键、热调度与防睡死补丁等）。
 4. 同时向 SM8750 原生 macOS 早期探索源头 **UniXNU（Leo Zhang / 小米平板 8 Pro）** 致敬。
 
 > 再次重申：我们仅做整合、板级参数适配、问题定位与真机实测记录，绝不冒充原创驱动。
