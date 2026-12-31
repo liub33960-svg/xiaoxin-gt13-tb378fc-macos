@@ -56,7 +56,7 @@
 | **指针解耦 / GPU 省电 / 低电量提频（v5）** | 鼠标指针解耦 + 视频低频省电 + 低电量 GPU 上限 607 MHz | **待复核（已实测）** | 合入一加 `d3420119`/`3b47a26e`/`c457af4a`/`67ddc545`；冷启串口实证 `hw-cursor=1` 与 `Power Saver GPU ceiling 607 MHz`，实际视频功耗与低电量续航对比待复核 |
 | **物理按键增强（v5.1）** | 电源+音量减物理截屏 + 音量键随旋屏自动对调 | **待复核（已实测）** | 在 `ZhiyuButtons` 合入 `KeyCombo.h`；维护者实测物理截屏可用，但缺音量键旋屏对调与截屏独立实测日志，待复核 |
 | **显示色彩与 USB-C 恢复（v5.2）** | 原彩/夜览线性光计算（`DpuUcsc`）+ USB-C 控制器恢复防卡死（`Dwc3Gadget`） | **待复核（已实测）** | 合入一加 `119e52ff`/`80c0c3d9`/`ab1b60ab` 与 `e87f1387`/`7035e4c4`；冷启串口实证 `night shift` 路由与 `Sm8750Dwc3: controller recovery` 就绪，原彩/夜览色准观感与 USB 异常恢复边界场景待专项复核 |
-| **外置存储（TF 卡）** | 内置 TF 卡槽高速读写（`EldenSdhc`） | **待复核（已实测）** | 针对 TB378FC BayHub BH201 适配（只控 `ldob9` 不动 `ldob8`、4 mA 驱动强度、256 KiB 块传输、4-bit 25 MHz）；冷启串口持续 `READY`，维护者实测 APFS 抹盘读写 **~10 MB/s**、0 I/O 报错，待复核 |
+| **外置存储（TF 卡）** | 内置 TF 卡槽原厂满血高速读写（[`EldenSdhc` / `202.0 MHz SDR104 + ADMA2-64`](./sdhc_202mhz/)） | **已验证（`v5.5` / `v1.1.0`）** | 反编译原厂 `vendor_boot_b.img`（`gcc-sun.ko` + `sdhci-msm.ko` + DTB）打通真 `gcc_gpll4`（`srcSel=5`，`808/4=202.0 MHz`）、`CMD11` 1.8V 切轨、`DLL`（`bit 7` 锁 + `CDR_EN` 修复）、`CMD19`（`15/16` 相位全过）与 `64 位 ADMA2 v3 + SMMU SID 0x540 + dc civac`；实测闪迪 `SN128` V30 卡 **裸读 `61.3 MB/s`（`7.6×`）、`256 MB` 持续写入 `42.7 MB/s`（`~5×`）**、0 报错 / 0 重试 |
 | **电池保护（80% 限充）** | 80% 限充 / 40–60% / 纯旁路供电（`ZhiyuCharge`） | **待复核（已实测）** | 校准至小新原厂 `9.4 A` 上限；串口实证菜单栏切纯旁路供电生效（80%/40–60% 长期循环与温控/低电边界未长测），待复核 |
 | **USB-C 主机 + 4K 60Hz 外接屏** | Type-C 4K 60Hz 外接显示器（DP）+ 主机控制器热回收 + 防深睡锁 | **待复核（已实测）** | 点亮 KOIOS K2718UD `3840×2160 @ 60Hz`（widebus 满血 60Hz）+ 4K 10-bit HEVC 硬解，拔线回收控制器（`reclaim 1`）并释放防深睡锁（USB-C 外接移动硬盘已实测可用（2026-12-31）），待复核 |
 | **重力感应自动旋屏** | 用户态自动旋屏守护（`sm8750-rotated`） | **待复核（无独立日志）** | 基于一加 `Sm8750Rotate` 编译 `arm64e` 守护并配置全局 LaunchAgent（0 字节 `boot-args`）；反馈横竖屏切换与触控坐标同步通过，缺独立日志与方向锁定 UI，待复核 |
@@ -122,11 +122,11 @@
    - **解法**：反编译原厂 DTBO + 真机只读 I2C 探测实锤两颗传感器 ID、引脚与 SPMI 供电轨，严格执行共享轨（`ldof1`/`ldog3`/`ldoi3`）ON-only 原则（与 TF 卡 `ldob9` 零冲突），补齐 `GC08A8`/`OV13B10` 寄存器序列与 `24 MiB` ping-pong 双缓冲，修复 `rotate180=0` 正立与空指针，并将扩展 CDHash 合入 `final.trustcache`（4→5 模块）。
    - **结果**：免刷 QuickTime 双摄 30fps 预览与切换正常（后摄定焦）；2026-12-29 18:55 刷入 `boot_a` 并沿用至 12-30 `boot_a`/`boot_b`（冷启串口确认 `stage 7: ready`），**但重启进桌面后的双摄切换尚未实测验证** —— **待复核（重启进桌面双摄未验证）**。
 
-4. **内置 TF 卡槽针对 BayHub BH201 的专属稳态与提速攻关（4 mA 防振铃 + 跳过 `CMD6` + 256 KiB / 8 路展开 PIO）** — *BH201 硬件排障与提速为本机独有（注：`EldenSdhc` 驱动框架与只控 `ldob9` 不动 `ldob8` 原则借自 Y700 四代）*
-   - **为何独有**：`zhiyu-macos` 无 TF 卡驱动；一加无 TF 卡槽；Y700 `EldenSdhc` 默认发 50 MHz `CMD6` 且采用高驱动强度，直接移植到小新 BayHub BH201 必报错降速。
-   - **问题**：初版移植出现冷启 `step=read0` 失败及 4-bit 写入 `Data CRC Error (0x208000)`；根因是小新 BH201 在无 DLL 调谐时收到 50 MHz `CMD6` 必触发 `0x208000` 并锁坏时序，且 6/16 mA 驱动强度在 TB378FC 走线上产生振铃。
-   - **解法**：置位 `0x260` bit24 外部反馈时钟、`GPIO55` 检卡、禁向 BH201 发配置命令并跳过 `CMD6` 稳跑 4-bit 25 MHz、按原厂设备树将驱动强度回调至 **4 mA** 彻底消除振铃、单次传输上限由 16 KiB 扩至 **256 KiB** + 32-bit 8 路展开 PIO。
-   - **结果**：固化进 `boot_a`/`boot_b`，冷启 0.1s 零噪音直挂 `4-bit 25 MHz`，维护者实测 APFS 抹盘读写 **~10 MB/s**、0 I/O 报错 —— **待复核（已实测）**。
+4. **内置 TF 卡槽反编译原厂驱动满血突破（[`202.0 MHz SDR104 + 64 位 ADMA2 v3`](./sdhc_202mhz/)）** — *`gcc-sun.ko` / `sdhci-msm.ko` 反编译参数、DLL/CDR 调谐与 64 位 ADMA2 为本机独有（注：`EldenSdhc` 底座与只控 `ldob9` 不动 `ldob8` 原则借自 Y700 四代）*
+   - **为何独有**：`zhiyu-macos` 无 TF 卡驱动；一加无 TF 卡槽；Y700 仅跑 PIO/基础高速，未反编译打通小新 BayHub BH201 的 `gcc_gpll4 202.0 MHz SDR104 + 64 位 ADMA2`。
+   - **问题**：初版 `25 MHz PIO` 仅 `8~9 MB/s`；切 `1.8V` 与 `202 MHz` 遇到 `DLL lock timeout`、`GCC RCG update timeout`、`32 位 DMA` 寻址失败（SM8750 DRAM 位于 `> 4 GiB`）、读回旧缓存 `0xa5a5`，以及 `200 MHz` `CMD19` 后 `CMD13` 超时。
+   - **解法**：直接从本机原厂 `vendor_boot_b.img` 反编译 `gcc-sun.ko`、`sdhci-msm.ko` 与 DTB：① 核实 `gcc_parent_map_8 = {{0,0}, {2,1}, {6,2}, {4,5}, {1,6}}`，修正 **`gcc_gpll4`（`808 MHz`）真正的 `srcSel = 5`**（整数 4 分频出原厂 `202.0 MHz` 50/50 方波）；② 核实 `kMsmDllLock = 1u << 7`、`DLL_CONFIG_2 (0x254)` `MCLK_FREQ` 与 `bit 21` 门控；③ 补齐 `msm_config_cm_dll_phase` 结尾漏写的 **`清 CDR_EXT_EN (bit 19) / 置 CDR_EN (bit 17)`** 与 `CMD19` 前后开关 **`CLK_PWRSAVE`**；④ 启用 **`64 位 ADMA2 v3`**（12 字节描述符、`HV4=1 | ADDR64=1 | DMA_SEL=0x18`）+ `SMMU SID 0x540` Bypass + **`dc civac`** ARM64 缓存刷新。
+   - **结果**：随 `v5.5`（GitHub **`v1.1.0`**）固化至 `boot_b`，闪迪 `SN128` V30 卡实测 **裸顺序读 `61.3 MB/s`（`7.6×`）、`256 MB` 持续真实写入 `42.7 MB/s`（`40.7 MiB/s`，`~5×`）**，`CMD19` **`15/16` 相位全过**（`mask=0xff7f`）、全程 **0 报错 / 0 重试**；脱敏源码与反编译笔记已发布至 [`sdhc_202mhz/`](./sdhc_202mhz/) —— **已验证（冷启全绿）**。
 
 5. **小新 GT13 专属 `ZhiyuCharge` 9.4 A 限充校准与满电 2 A 涓流防覆盖修复** — *板级校准与边界 Bug 修复为本机独有（注：80% 限充 / 旁路架构与菜单栏形态参考 Y700 四代）*
    - **为何独有**：`zhiyu-macos` 与一加无此限充旁路模块；Y700 写死 `13 A` 恢复上限不可照搬至小新，且实测暴露的满电涓流覆盖上限边界为本机定位修复。
