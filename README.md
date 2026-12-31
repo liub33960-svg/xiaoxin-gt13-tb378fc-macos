@@ -69,7 +69,9 @@
 | 功能项 | 现状与原因说明 |
 | :--- | :--- |
 | **白底黑字滚动红拖影（已破案）** | **已定位并解决**：已逐字节核对原厂 `dtbo`/`msm_drm`/`qdcm`（无隐藏 Overdrive/背光差异），且 `v5.3-pr26` 已包含一加 `DpuUcsc` 线性光修复（`80c0c3d9` + `ab1b60ab`）。实测在「系统设置 → 显示器」**同时关闭「夜览（Night Shift）」与「原彩（True Tone）」后，红拖影完全消失**；开启任一项会触发 `DpuUcsc` 暖色温矩阵，在 CSOT NT36526 KSF 红粉广色域 LCD 上放大红通道。日常保持关闭两项即可零红拖影 |
-| **`3504×2190` 高刷滑动/拖窗微卡顿（已精确定位）** | **根因已锁定至 GPU 合成重帧 + DCVS 调频**：已逐一排除原厂面板过驱、触控 SPI 阻塞（SE-DMA 降至 `149 us`，拖窗口 DPU 达 `109.2~114.2 fps`）、CPU 锁频、字体平滑/ICC/降低透明度。144 Hz `zhiyu_trace` 证实浏览器 `rAF = 143.4 Hz`、DPU 零丢帧（`Sub=404 → Shown=404`），掉帧发生在 WindowServer `Sub`（3 秒 `>10 ms` 共 36 次跳帧至 `13.89 ms`，对应 `GpuFrame work_us p50=3225 us, max=4074 us`）。免刷单测上游 `TurnipMetal PR #4`（UBWC fast-clear）后：`work_us p50` 虽降（`2632 → 1974 / 2419 us`），但重帧 **`p95` 从 `4684 us` 恶化至 `6703 us`（max `6796 us`，第 2 轮 `5667 / 5756 us`）**、**GPU 频率封顶 `734 MHz`**（基线 `160~1100 MHz`）、**`Sub_iv p50` 从 `7.0 ms` 锁回 `16.62 / 16.56 ms`（60 Hz）**，故暂不合入固化，已向上游提交 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 请教与 `PR #29 / #36` 组合及 DCVS 频率 floor |
+| **`3504×2190` 高刷滚动/拖窗（2026-12-31 重大突破｜部分已解）** | **底层已满血 120 Hz，`PR #4` 已洗清嫌疑**：经 [`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8241084218) 提醒，此前误判系 **144 Hz vs 120 Hz 档位未对齐**且未逐帧算 **`Mcycles = MHz × work_us / 1e6`** 所致。2026-12-31 同 **120 Hz** + `sm8750-gpu-boost=1`（`boot_b` 已固化）实测：**Safari 滑网页 ~116 fps（`p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`，`6.86 Mcycles @ 832–1100 MHz`）**、**桌面拖窗口 ~109 fps（`p50 = 8.33 ms / p95 = 8.36 ms`，`1.46 Mcycles`）**；而更轻的 **Chrome（`1.08 Mcycles`，`16.55 ms`）** 与 **系统设置（`1.41 Mcycles`，哪怕已到 `1100 MHz / 1.84 ms` 仍为 `16.57 ms`）** 在手滑、键盘与鼠标滚轮下均锁 60 Hz，属 **Chromium / AppKit / SwiftUI 固定 120 Hz 屏滚动节拍**。*欢迎其他作者协助排查非 ProMotion 固定 120 Hz 滚动 60 Hz 策略（见文末求助）* |
+| **开原彩/夜览时仍有红拖影（待协作）** | 关闭「夜览 + 原彩」后红拖影完全消失；代码审计发现开启任一项即启用 `DpuUcsc.h`（强制 `gamma 2.2` 且系数格式注释标注为 `inferred` 推断）。待区分是 `UCSC` 驱动问题（可切 `DSPP PCC` 根治）还是 `CSOT NT36526` 暖白底物理红尾 |
+| **金属物品可触发触控屏点击（次要｜待协作）** | 手持导电金属物将人体电容耦合至电容屏电极（物理特性占主因）；已核查 `ZhiyuTouch.cpp` `applyLenovoRestore()` 为联想原厂 11 条命令（未开手套模式），但 `report()` 丢弃了 `NT36526E` 6 字节触点帧中的 `p[5]`（宽度 `width`）且将 `palm` 写死为 `false`，导致 `TouchNative.h` 防误触取消逻辑未触发 |
 | **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
 | **Photo Booth 实时预览** | 实时预览黑屏（拍照成片正常）；**借自 Y700 四代（Wave 18）**的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`）已在本地源码起草，但**尚未重新编译部署与验证** |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
@@ -340,6 +342,27 @@
 - **P2（后续进阶探索）**：后摄自动对焦（AF）与色彩校准、USB-C 外设实插读写与 DP 音频、UFS WriteBooster 调优、后置闪光灯。
 
 > 完整进度与待办拆解请见：[docs/状态与路线图.md](./docs/状态与路线图.md)。
+
+---
+
+## 求助社区 / 欢迎其他作者协作排查
+
+以下 3 项已定位到明确边界、留存了完整实测数据，欢迎 SM8750 / macOS 社区作者指点或提 Issue / PR 协作：
+
+1. **【高优先】固定 120 Hz（非 ProMotion）屏下 Chrome 与「系统设置」锁 60 Hz 滚动**
+   - **已验证对比（`v5.3-pr26 + sm8750-gpu-boost=1`，固定 120 Hz，详见 [`TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8242039317)）**：
+     - Safari 滑网页：`347 / 346`（**~116 fps**，`Sub_iv p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`，`6.86 Mcycles @ 832–1100 MHz`）
+     - 桌面拖窗口：`326 / 325`（**~109 fps**，`Sub_iv p50 = 8.33 ms / p95 = 8.36 ms`，`1.46 Mcycles`）
+     - Chrome 滑网页：`202 / 203`（~67 fps，`Sub_iv p50 = 16.55 ms / p95 = 25.00 ms`，`1.08 Mcycles`）
+     - 系统设置滑动：`146 / 145`（~48 fps，`Sub_iv p50 = 16.57 ms / p95 = 41.79 ms`，`1.41 Mcycles @ 1100 MHz, 1.84 ms`）
+   - **关键线索**：Chrome 与系统设置在**手指滑动、键盘方向键/空格、外接鼠标滚轮**下全部锁 60 Hz，已排除 `ZhiyuTouch` / `TouchNative.h` 与 GPU 算力瓶颈。
+   - **求助方向**：是否有安全的 `NativeGopDisplay` / `ZhiyuDisplay` VRR/ProMotion 声明（如合法 `min=60, max=120` 且不触发异常切换崩溃）或 macOS 27.3 AppKit / SwiftUI / Chromium 120 Hz 滚动节拍解决方案？
+2. **【中优先】开启原彩（True Tone）/ 夜览（Night Shift）时白底黑字仍泛红拖影**
+   - 关闭两项后红拖影完全消失；代码审计发现开启任一项即启用 `DpuUcsc.h`（强制 `gamma 2.2`，且注释注明系数布局为 `inferred` 推断）。
+   - **求助方向**：能否协助确认是 `UCSC v1.1` 寄存器/gamma 处理问题（可切 `DSPP PCC` 验证），还是 `CSOT NT36526` KSF 红粉广色域 LCD 在暖白底下的物理拖影？
+3. **【低优先】金属物品可触发触控屏点击**
+   - 已核查 `ZhiyuTouch.cpp` `applyLenovoRestore()` 发送的是联想原厂 11 条命令（未开手套模式），但 `report()` 丢弃了 `NT36526E` 6 字节触点帧的 `p[5]`（接触宽度）且将 `palm` 硬编码为 `false`。
+   - **求助方向**：欢迎分享 `NT36526E` 实际 `p[5]` 手指 vs 异物分布区间或安全的 `palm` 取消阈值经验。
 
 ---
 

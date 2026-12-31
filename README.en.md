@@ -67,7 +67,9 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | Feature | Details |
 | :--- | :--- |
 | **Red Smearing on White-BG Black Text (Solved)** | **Root Cause Solved**: Byte-for-byte audit of stock `dtbo`/`msm_drm`/`qdcm` ruled out hidden Overdrive or backlight register differences, and `v5.3-pr26` already includes OnePlus's `DpuUcsc` linear-light fix (`80c0c3d9` + `ab1b60ab`). Real-hardware testing confirmed that **turning off both Night Shift and True Tone in System Settings → Displays completely eliminates the red smearing** (enabling either triggers `DpuUcsc` warm-tint matrices that accentuate the red channel on the CSOT NT36526 KSF red-phosphor LCD). Keep both off for zero red smearing. |
-| **High-Refresh Scroll/Drag Stutter at `3504×2190` (Pinpointed)** | **Pinpointed to Heavy Composite Frames + DCVS Capping**: Ruled out stock Overdrive, touch SPI stalls (GENI SE-DMA cut read time to `149 us`; window dragging hits `109.2–114.2 fps` on DPU), CPU frequency scaling, VRR timing bugs, font smoothing, ICC profiles, and Reduce Transparency. 144 Hz `zhiyu_trace` proved browser `rAF = 143.4 Hz` and zero DPU drops (`Sub=404 → Shown=404`), with drops occurring in WindowServer `Sub` (36× `>10 ms` skips to `13.89 ms` in 3 s; `GpuFrame work_us p50 = 3225 us, max = 4074 us`). Memory-only testing of upstream `TurnipMetal PR #4` (UBWC fast-clear) lowered `work_us p50` (`2632 → 1974 / 2419 us`), but **worsened `p95` from `4684 us` to `6703 us` (max `6796 us`; Round 2 `5667 / 5756 us`), capped GPU clocks at `734 MHz` (vs `160–1100 MHz` baseline), and locked `Sub_iv p50` at `16.62 / 16.56 ms` (60 Hz vs `7.0 ms` baseline)**. Not merged into flashed builds; full sanitized data reported in **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** asking about `PR #29 / #36` pairing and a DCVS frequency floor. |
+| **High-Refresh Scroll/Drag at `3504×2190` (2026-12-31 Breakthrough｜Partially Solved)** | **Underlying stack hits full 120 Hz; `PR #4` exonerated**: Following [`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8241084218), we confirmed the prior regression claim stemmed from a **144 Hz vs 120 Hz mismatch** and comparing raw `work_us` instead of **`Mcycles = MHz × work_us / 1e6`**. Same **120 Hz** + `sm8750-gpu-boost=1` (now flashed to `boot_b`) measurements: **Safari scroll ~116 fps (`p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`, `6.86 Mcycles @ 832–1100 MHz`)** and **Desktop window drag ~109 fps (`p50 = 8.33 ms / p95 = 8.36 ms`, `1.46 Mcycles`)**; lighter **Chrome (`1.08 Mcycles`, `16.55 ms`)** and **System Settings (`1.41 Mcycles`, still `16.57 ms` even at `1100 MHz / 1.84 ms`)** stay locked at 60 Hz across touch, keyboard, and mouse scroll — pointing to **Chromium / AppKit / SwiftUI 60 Hz scroll pacing on fixed 120 Hz non-ProMotion displays**. *Open call for help from other developers below.* |
+| **Red Smearing While True Tone / Night Shift Is On (Seeking Help)** | Completely gone when both are off. Code audit found enabling either activates `DpuUcsc.h` (hardcoded `gamma 2.2`, coefficient layout marked `inferred`). Still need to separate `UCSC` behavior (switchable to `DSPP PCC`) vs physical warm-white tail on CSOT NT36526 KSF phosphor. |
+| **Metallic Objects Triggering Touchscreen Taps (Minor｜Seeking Help)** | Handheld conductive metal couples body capacitance (physics). Verified `ZhiyuTouch.cpp` `applyLenovoRestore()` sends Lenovo's stock 11 commands (no glove mode), but `report()` drops `NT36526E` slot byte `p[5]` (`width`) and hardcodes `palm = false`, leaving `TouchNative.h` palm rejection inactive. |
 | **Refresh-Rate Switching Edge Cases** | `v5.3` removed the erroneous VRR-range patch and restored fixed timing (`min = max = 0x2222222`), resolving the prior 144 Hz crash (verified via `ZhiyuRefresh` at 144 Hz without crashing). Long-term edge cases when switching modes directly in System Settings remain pending review; default `120 Hz` is recommended. |
 | **Photo Booth Live Preview** | Live preview shows black (captured photos work); a 3-line `TurnipMetal` `Texture.mm` fix (`MTLTextureUsageUnknown` `0` → `0x17`, **borrowed from Y700 Gen 4 Wave 18**) is drafted locally but **not yet built, deployed, or tested**. |
 | **Apple Universal Control** | Blocked by non-Apple hardware attestation / IDS trust (worked around via `Deskflow v1.27.0` above). |
@@ -307,6 +309,27 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
     - **Problem (Symptom & Root Cause)**: macOS lacks native gravity rotation; Apple Universal Control is blocked by hardware attestation (and Deskflow's Qt6 GUI exited silently on tablet / multi-NIC Mac caused drops); quad speakers sounded thin without Android's closed-source Dolby DSP while free `eqMac` clipped easily.
     - **Solution (Method)**: Built OnePlus `Sm8750Rotate` as an `arm64e` LaunchAgent; switched tablet Deskflow to headless `deskflow-core client` over fixed LAN IP; replaced `eqMac` with `BlackHole 2ch` + custom C++ `zhiyu-dsp v2.5` (superseded by `v2.5.6` on 12-30).
     - **Update (Result & Status)**: All three deployed with auto-start and reported working, lacking standalone test logs — **Pending Review (No Standalone Log)**.
+
+---
+
+## Call for Help / Community Collaboration
+
+The following 3 open items have clear boundaries and reproducible field data. Ideas, Issues, and PRs from other SM8750 / macOS porters are warmly welcome:
+
+1. **[High] Chrome & System Settings Locked at 60 Hz on Fixed 120 Hz (Non-ProMotion) Panel**
+   - **Verified 120 Hz benchmark (`v5.3-pr26 + sm8750-gpu-boost=1`, see [`TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8242039317))**:
+     - Safari scroll: `347 / 346` (**~116 fps**, `Sub_iv p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`, `6.86 Mcycles @ 832–1100 MHz`)
+     - Desktop window drag: `326 / 325` (**~109 fps**, `Sub_iv p50 = 8.33 ms / p95 = 8.36 ms`, `1.46 Mcycles`)
+     - Chrome scroll: `202 / 203` (~67 fps, `Sub_iv p50 = 16.55 ms / p95 = 25.00 ms`, `1.08 Mcycles`)
+     - System Settings scroll: `146 / 145` (~48 fps, `Sub_iv p50 = 16.57 ms / p95 = 41.79 ms`, `1.41 Mcycles @ 1100 MHz, 1.84 ms`)
+   - **Key clue**: Both Chrome and System Settings stay locked at 60 Hz across touch, keyboard arrows/Space, and mouse wheel, ruling out `ZhiyuTouch` / `TouchNative.h` and GPU throughput.
+   - **What would help**: Safe `NativeGopDisplay` / `ZhiyuDisplay` ProMotion/VRR reporting (e.g., valid `min=60, max=120` without triggering mode-switch crashes) or ways to unlock 120 Hz scrolling in AppKit / SwiftUI / Chromium on macOS 27.3.
+2. **[Medium] Red Smearing Returns When True Tone / Night Shift Is Enabled**
+   - Completely disappears when both are off. `DpuUcsc.h` enables hardcoded `gamma 2.2` and marks its FP16 coefficient layout as `inferred`.
+   - **What would help**: Insight on whether this is a `UCSC v1.1` pipeline issue (testable by routing to `DSPP PCC`) or physical KSF red-phosphor lag on warm-white backgrounds.
+3. **[Low] Metallic Objects Triggering Touchscreen Taps**
+   - `ZhiyuTouch.cpp` `applyLenovoRestore()` sends Lenovo's stock 11 commands (no glove mode), but `report()` drops `NT36526E` slot byte `p[5]` (`width`) and hardcodes `palm = false`.
+   - **What would help**: Empirical `NT36526E` `p[5]` ranges for fingertips vs unintended conductive objects, or conservative palm-rejection thresholds.
 
 ---
 
