@@ -5,7 +5,7 @@
 > [!CAUTION]
 > **Disclaimer & High-Risk Warning (Read Before Proceeding)**
 > 1. **Warranty & Bricking Risk**: Unlocking the bootloader wipes user data and may void your warranty. Editing GPT partition tables and flashing boot/system partitions carry bricking risk — **proceed strictly at your own risk**.
-> 2. **No Public EDL (9008) Local Unbrick**: No public `TB378FC`-signed Firehose programmer exists at this time, so there is no local Qualcomm 9008 hard-brick recovery fallback. Always make complete offline backups of stock partitions and full GPTs first, never touch LUN 0 protected partitions `1..17`, always test via memory-only `fastboot boot` before flashing, and always keep an offline copy of stock `boot_b`.
+> 2. **EDL (9008) Unbrick**: Corrected thanks to upstream author PickaxeHit — the `TB378FC` Firehose programmer is in the official stock flashing package, no authorization needed; local 9008 recovery not yet tested. Always make complete offline backups of stock partitions and full GPTs first, never touch LUN 0 protected partitions `1..17`, always test via memory-only `fastboot boot` before flashing, and always keep an offline copy of stock `boot_b`.
 > 3. **Zero Redistribution**: This repository shares documentation, adaptation notes, and field-test logs only. It **never** distributes Apple system binaries, proprietary vendor firmware, factory calibration backups, or bootable disk images.
 
 Field-tested integration notes, board-level adaptations, and dual-boot status for running **native macOS 27.3 (26C62)** alongside **stock ZUXOS Android** on the **Xiaoxin Pad Pro GT 13 (`TB378FC`, Snapdragon 8 Elite / `SM8750P`)**.
@@ -91,7 +91,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Ambient Light Auto-Brightness & Brightness Curve** | Low-brightness comfort, linearity, and ALS auto-brightness not yet audited. |
 | **Finder exFAT Write Fix (`bb625f3c`)** | MicroSD was tested formatted as APFS; exFAT write behavior not independently tested. |
 | **Overnight Deep-Sleep Drain (`zhiyu-dsp v2.7` + `pmset` + `6fe42da5`)** | **Verified (normal)**: ~**2% battery drain overnight** on real hardware (2026-12-31). |
-| **Qualcomm EDL (9008) Local Unbrick** | No public TB378FC-signed Firehose programmer exists; unverified. |
+| **Qualcomm EDL (9008) Local Unbrick** | Firehose is in the official stock package, no authorization needed (per PickaxeHit); not yet tested locally. |
 
 ---
 
