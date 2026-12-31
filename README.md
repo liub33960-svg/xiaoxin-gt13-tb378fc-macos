@@ -93,7 +93,7 @@
 | **环境光自动亮度与亮度曲线细节** | 未专项实测低亮度舒适度、线性度与自动亮度联动 |
 | **Finder 向 exFAT 外置卷写入（`bb625f3c`）** | TF 卡实测采用 APFS 抹盘读写，exFAT 写入未做独立回归验证 |
 | **空 USB-C 口过夜长待机耗电（`6fe42da5`）** | 仅验证常规休眠唤醒，未做过夜深度待机掉电与该补丁单独回归 |
-| **后置闪光灯 / 手电筒（`Sm8750Torch`）** | 仅确认原厂 DTBO 存在节点，未移植未测试 |
+| **后置闪光灯 / 手电筒（`Sm8750Torch`）** | **已验证（`v5.4` 固化至 `boot_b`）** | 借用 [`VoidDel/XiaoxinPad-Pro-GT13-macOS`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)（原始来源 [`lenzhang/UniXNU-xiaomipad8pro`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)），适配本地 `zhiyu_log` 与 TB378FC SPMI 默认参数（PM8550 通道 `<1 4>`，掩码 `0x09`，上限 `200 mA`）；冷启 `24.5s` 串口确认 `level 2` 就绪，实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
 | **高通 9008（EDL）硬砖本地自救** | 公开网络无 `TB378FC` 签名 Firehose 引导文件，未验证本地 9008 恢复能力 |
 
 ---
@@ -177,6 +177,7 @@
 | **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)**（`v1.0.0` ~ `v1.0.2-elden`） | 液态玻璃触控锁屏 `EldenUnlock` + 内核免权限虚拟键盘 HID `EldenVirtualKbdHID` | 适配 `3504×2190` 面板与小新 `Sm8750Policy`、补接管守护 | **已验证** |
 | 同上（Y700 四代） | `EldenSdhc` 驱动底座（含 `ldob9` 不碰 `ldob8` 原则）、QUP1 SE4 触控 GENI SE-DMA 思路、80% 限充/旁路架构思路、外接扩展坞防深睡锁、Wi-Fi 单簇 `mbuf` 直拷、旧版 `EldenKeyboard.app`（已退役） | 底座/思路借用；TF 卡 BH201、小新 `NT36526E` SE-DMA SMMU CB3 适配与 `9.4 A`/涓流修复为小新独有 | **待复核** |
 | 同上（Y700 四代 Wave 18） | Photo Booth 实时预览黑屏的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`） | 本地源码已按上游补丁起草，**尚未重新编译部署** | **已知问题（待编测）** |
+| **[VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)** | `OutputVolume.h` 音量曲线（`transfer function = 5`，50% = `-18 dB` 贴近安卓）与四舍五入缩放、`SpeakerRoute.h` 四扬声器随旋屏 `0/90/180/270°` 声道映射、`Sm8750Torch` 后置手电筒驱动与 `erhai-torch` CLI（原始来源 **[lenzhang/UniXNU-xiaomipad8pro](https://github.com/lenzhang/UniXNU-xiaomipad8pro)**） | 适配本地 `zhiyu_log`、`org.zhiyu.driver.*` 与 TB378FC 默认 SPMI 地址/参数（`0x0c400000` / `0x0c42d000` / `0x0c440000` / `0x0c500000`，通道掩码 `0x09`，上限 `200 mA`）；编译并固化至活动槽 `boot_b`（`v5.4`） | **已验证** |
 | **UniXNU**（Leo Zhang / 小米平板 8 Pro） | SM8750 原生 macOS 早期核心驱动源头与 Stage 0 选择器历史渊源 | 经一加/Y700/zhiyu 间接承继 | 上游源头 |
 | **第三方开源工具** | `TrebleDroid Android 16 GSI`（DSU 临时 root）、`BlackHole 2ch v0.7.1`（虚拟声卡路由）、`Deskflow v1.27.0`（跨屏键鼠剪贴板）、`OrbStack`（Mac 本地 ARM64 编译环境） | 作为运行或构建基础工具组合使用 | 工具依赖 |
 

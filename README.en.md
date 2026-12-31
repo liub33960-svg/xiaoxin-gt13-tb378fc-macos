@@ -91,7 +91,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Ambient Light Auto-Brightness & Brightness Curve** | Low-brightness comfort, linearity, and ALS auto-brightness not yet audited. |
 | **Finder exFAT Write Fix (`bb625f3c`)** | MicroSD was tested formatted as APFS; exFAT write behavior not independently tested. |
 | **Overnight Empty USB-C Deep-Sleep Drain (`6fe42da5`)** | Short sleep/wake tested; overnight drain not audited. |
-| **Rear Flash / Torch (`Sm8750Torch`)** | DTBO node confirmed only; not ported or tested. |
+| **Rear Flash / Torch (`Sm8750Torch`)** | **Verified (`v5.4` flashed to `boot_b`)** | Borrowed from [`VoidDel/XiaoxinPad-Pro-GT13-macOS`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) (originally from [`lenzhang/UniXNU-xiaomipad8pro`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)), adapted to local `zhiyu_log` and TB378FC SPMI defaults (PM8550 channels `<1 4>`, mask `0x09`, `200 mA` max). Cold-boot serial verified `level 2` ready in `24.5s`; real-hardware `zhiyu-torch on 100 3` flash and auto-off passed. |
 | **Qualcomm EDL (9008) Local Unbrick** | No public TB378FC-signed Firehose programmer exists; unverified. |
 
 ---
@@ -171,6 +171,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)** (`v1.0.0`–`v1.0.2-elden`) | Touch Lock Screen `EldenUnlock` + zero-TCC kernel virtual keyboard HID `EldenVirtualKbdHID` | Adapted to `3504×2190` panel & TB378FC `Sm8750Policy` | **Verified** |
 | Same (Y700 Gen 4) | `EldenSdhc` driver base (`ldob9`-only / `ldob8`-untouched rule), QUP1 SE4 touch GENI SE-DMA concept, 80% charge-limit/bypass architecture, dock sleep hold, Wi-Fi single-cluster `mbuf` copy, legacy `EldenKeyboard.app` (retired) | Base/concept borrowed; BH201 `4 mA`/no-`CMD6`/`256 KiB`, `NT36526E` SE-DMA SMMU CB3 adaptation & `9.4 A`/trickle fixes are TB378FC-exclusive | **Pending Review** |
 | Same (Y700 Gen 4 Wave 18) | Photo Booth live preview `TurnipMetal` `Texture.mm` 3-line patch (`MTLTextureUsageUnknown` `0` → `0x17`) | Drafted locally per upstream patch; **not yet built or deployed** | **Known Issue (Unbuilt)** |
+| **[VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)** | `OutputVolume.h` curve (`transfer function = 5`, 50% = `-18 dB` closer to Android) & rounded scaling, `SpeakerRoute.h` 0/90/180/270° quad-speaker routing table, `Sm8750Torch` rear torch kext & `erhai-torch` CLI (originally from **[lenzhang/UniXNU-xiaomipad8pro](https://github.com/lenzhang/UniXNU-xiaomipad8pro)**) | Adapted to local `zhiyu_log`, `org.zhiyu.driver.*`, and TB378FC SPMI defaults (`0x0c400000` / `0x0c42d000` / `0x0c440000` / `0x0c500000`, mask `0x09`, `200 mA` max); built and flashed to active slot `boot_b` (`v5.4`) | **Verified** |
 | **UniXNU** (Leo Zhang / Xiaomi Pad 8 Pro) | Pioneering SM8750 native macOS driver origin & historical Stage 0 selector lineage | Inherited via OnePlus / Y700 / zhiyu | Upstream Origin |
 | **Third-Party Open-Source Tools** | `TrebleDroid Android 16 GSI` (DSU root), `BlackHole 2ch v0.7.1` (audio routing), `Deskflow v1.27.0` (cross-screen input), `OrbStack` (ARM64 build VM) | Used as runtime/build dependencies | Tooling |
 
