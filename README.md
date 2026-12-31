@@ -21,8 +21,8 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役 `boot_b` 固化 `v5.60` 极简蓝黄液态玻璃双系统选单，同时离线留存原厂 `boot_a_278.img` / `boot_b.img` 随时无损还原） |
-| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`，上游最新仍为此版）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已按需精选合入 Y700 四代（上游最新 `v1.0.2-elden`）与一加 Pad 2 Pro（上游最新 `v1.1.0`）多项核心修复（其余未合入项见下文路线图） |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 `v5.60` 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
+| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden`）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复；`source/` 已开放 `1.0.0-source-open` 纯源码 |
 
 ---
 
@@ -71,11 +71,10 @@
 | **白底黑字滚动红拖影（已破案）** | **已定位并解决**：已逐字节核对原厂 `dtbo`/`msm_drm`/`qdcm`（无隐藏 Overdrive/背光差异），且 `v5.3-pr26` 已包含一加 `DpuUcsc` 线性光修复（`80c0c3d9` + `ab1b60ab`）。实测在「系统设置 → 显示器」**同时关闭「夜览（Night Shift）」与「原彩（True Tone）」后，红拖影完全消失**；开启任一项会触发 `DpuUcsc` 暖色温矩阵，在 CSOT NT36526 KSF 红粉广色域 LCD 上放大红通道。日常保持关闭两项即可零红拖影 |
 | **`3504×2190` 高刷滚动/拖窗（2026-12-31 重大突破｜部分已解）** | **底层已满血 120 Hz，`PR #4` 已洗清嫌疑**：经 [`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8241084218) 提醒，此前误判系 **144 Hz vs 120 Hz 档位未对齐**且未逐帧算 **`Mcycles = MHz × work_us / 1e6`** 所致。2026-12-31 同 **120 Hz** + `sm8750-gpu-boost=1`（`boot_b` 已固化）实测：**Safari 滑网页 ~116 fps（`p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`，`6.86 Mcycles @ 832–1100 MHz`）**、**桌面拖窗口 ~109 fps（`p50 = 8.33 ms / p95 = 8.36 ms`，`1.46 Mcycles`）**；而更轻的 **Chrome（`1.08 Mcycles`，`16.55 ms`）** 与 **系统设置（`1.41 Mcycles`，哪怕已到 `1100 MHz / 1.84 ms` 仍为 `16.57 ms`）** 在手滑、键盘与鼠标滚轮下均锁 60 Hz，属 **Chromium / AppKit / SwiftUI 固定 120 Hz 屏滚动节拍**。*欢迎其他作者协助排查非 ProMotion 固定 120 Hz 滚动 60 Hz 策略（见文末求助）* |
 | **开原彩/夜览时仍有红拖影（待协作）** | 关闭「夜览 + 原彩」后红拖影完全消失；代码审计发现开启任一项即启用 `DpuUcsc.h`（强制 `gamma 2.2` 且系数格式注释标注为 `inferred` 推断）。待区分是 `UCSC` 驱动问题（可切 `DSPP PCC` 根治）还是 `CSOT NT36526` 暖白底物理红尾 |
-| **金属物品可触发触控屏点击（次要｜待协作）** | 手持导电金属物将人体电容耦合至电容屏电极（物理特性占主因）；已核查 `ZhiyuTouch.cpp` `applyLenovoRestore()` 为联想原厂 11 条命令（未开手套模式），但 `report()` 丢弃了 `NT36526E` 6 字节触点帧中的 `p[5]`（宽度 `width`）且将 `palm` 写死为 `false`，导致 `TouchNative.h` 防误触取消逻辑未触发 |
 | **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
 | **Photo Booth 实时预览** | **已解决（2026-12-31 用户实测确认正常）**；原黑屏系 `TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` 返回 `0` 而非 `0x17`，现已不再复现 |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
-| **重力旋屏方向锁定菜单栏** | `sm8750-rotated` 自动旋屏守护已部署，暂缺图形化方向锁定菜单栏开关 |
+| **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`ZhiyuControl.app`](./source/ZhiyuControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 8 项高频开关） |
 | **后置摄像头自动对焦（AF）** | 当前为定焦，近拍文档微虚；原厂 DTBO 已有 VCM 供电与节点，待接入 CDAF |
 | **一加 `v1.1.0` / Y700 `v1.0.2-elden` 其余未合入特性** | 本次仅精选合入核心驱动修复；**尚未合入** `TurnipMetal 1.1.0` 重编、快充重启不掉 5W、蓝牙休眠 FIFO 修复、XProtect/实况文本恢复、4K120 DSC 等（均列为待评估项） |
 | **官方磁吸键盘 / 原装手写笔** | 暂未适配（实测环境无对应配件，跳过） |
@@ -373,7 +372,7 @@
 
 ## 求助社区 / 欢迎其他作者协作排查
 
-以下 3 项已定位到明确边界、留存了完整实测数据，欢迎 SM8750 / macOS 社区作者指点或提 Issue / PR 协作：
+以下 2 项已定位到明确边界、留存了完整实测数据，欢迎 SM8750 / macOS 社区作者指点或提 Issue / PR 协作：
 
 1. **【高优先】固定 120 Hz（非 ProMotion）屏下 Chrome 与「系统设置」锁 60 Hz 滚动**
    - **已验证对比（`v5.3-pr26 + sm8750-gpu-boost=1`，固定 120 Hz，详见 [`TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8242039317)）**：
@@ -386,9 +385,6 @@
 2. **【中优先】开启原彩（True Tone）/ 夜览（Night Shift）时白底黑字仍泛红拖影**
    - 关闭两项后红拖影完全消失；代码审计发现开启任一项即启用 `DpuUcsc.h`（强制 `gamma 2.2`，且注释注明系数布局为 `inferred` 推断）。
    - **求助方向**：能否协助确认是 `UCSC v1.1` 寄存器/gamma 处理问题（可切 `DSPP PCC` 验证），还是 `CSOT NT36526` KSF 红粉广色域 LCD 在暖白底下的物理拖影？
-3. **【低优先】金属物品可触发触控屏点击**
-   - 已核查 `ZhiyuTouch.cpp` `applyLenovoRestore()` 发送的是联想原厂 11 条命令（未开手套模式），但 `report()` 丢弃了 `NT36526E` 6 字节触点帧的 `p[5]`（接触宽度）且将 `palm` 硬编码为 `false`。
-   - **求助方向**：欢迎分享 `NT36526E` 实际 `p[5]` 手指 vs 异物分布区间或安全的 `palm` 取消阈值经验。
 
 ---
 

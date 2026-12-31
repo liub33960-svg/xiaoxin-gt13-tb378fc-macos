@@ -21,8 +21,8 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 | **Device** | Xiaoxin Pad Pro GT 13 (`TB378FC`, 12 GB + 256 GB) |
 | **SoC** | Qualcomm Snapdragon 8 Elite (`SM8750P`) |
 | **macOS** | macOS 27.3 (`26C62`), 128 GiB APFS logical volume (**intentionally staying on 27.3 (26C62), not upgrading to macOS 27.3.1** to avoid rebuilding the 128 GiB system volume) |
-| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; Slot B `boot_b` runs `v5.5` Liquid Glass dual-boot menu with offline `boot_a_278.img` / `boot_b.img` backups) |
-| **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`, still latest upstream) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); Stage 4 selectively backports fixes from Y700 Gen 4 (upstream latest `v1.0.2-elden`) and OnePlus Pad 2 Pro (upstream latest `v1.1.0`) |
+| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; active slot `boot_a` runs `v5.60` dual-boot menu, with `boot_b` and offline `boot_a_278.img` / `boot_b.img` backups retained) |
+| **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); selectively backports fixes from Y700 Gen 4, OnePlus Pad 2 Pro (`v1.2.0`), `TurnipMetal` (`v1.2.0` 4-part core), and `VoidDel`; `source/` publishes `1.0.0-source-open` |
 
 ---
 
@@ -69,11 +69,10 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Red Smearing on White-BG Black Text (Solved)** | **Root Cause Solved**: Byte-for-byte audit of stock `dtbo`/`msm_drm`/`qdcm` ruled out hidden Overdrive or backlight register differences, and `v5.3-pr26` already includes OnePlus's `DpuUcsc` linear-light fix (`80c0c3d9` + `ab1b60ab`). Real-hardware testing confirmed that **turning off both Night Shift and True Tone in System Settings → Displays completely eliminates the red smearing** (enabling either triggers `DpuUcsc` warm-tint matrices that accentuate the red channel on the CSOT NT36526 KSF red-phosphor LCD). Keep both off for zero red smearing. |
 | **High-Refresh Scroll/Drag at `3504×2190` (2026-12-31 Breakthrough｜Partially Solved)** | **Underlying stack hits full 120 Hz; `PR #4` exonerated**: Following [`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8241084218), we confirmed the prior regression claim stemmed from a **144 Hz vs 120 Hz mismatch** and comparing raw `work_us` instead of **`Mcycles = MHz × work_us / 1e6`**. Same **120 Hz** + `sm8750-gpu-boost=1` (now flashed to `boot_b`) measurements: **Safari scroll ~116 fps (`p50 = 8.34 ms / Shown_iv p95 = 8.47 ms`, `6.86 Mcycles @ 832–1100 MHz`)** and **Desktop window drag ~109 fps (`p50 = 8.33 ms / p95 = 8.36 ms`, `1.46 Mcycles`)**; lighter **Chrome (`1.08 Mcycles`, `16.55 ms`)** and **System Settings (`1.41 Mcycles`, still `16.57 ms` even at `1100 MHz / 1.84 ms`)** stay locked at 60 Hz across touch, keyboard, and mouse scroll — pointing to **Chromium / AppKit / SwiftUI 60 Hz scroll pacing on fixed 120 Hz non-ProMotion displays**. *Open call for help from other developers below.* |
 | **Red Smearing While True Tone / Night Shift Is On (Seeking Help)** | Completely gone when both are off. Code audit found enabling either activates `DpuUcsc.h` (hardcoded `gamma 2.2`, coefficient layout marked `inferred`). Still need to separate `UCSC` behavior (switchable to `DSPP PCC`) vs physical warm-white tail on CSOT NT36526 KSF phosphor. |
-| **Metallic Objects Triggering Touchscreen Taps (Minor｜Seeking Help)** | Handheld conductive metal couples body capacitance (physics). Verified `ZhiyuTouch.cpp` `applyLenovoRestore()` sends Lenovo's stock 11 commands (no glove mode), but `report()` drops `NT36526E` slot byte `p[5]` (`width`) and hardcodes `palm = false`, leaving `TouchNative.h` palm rejection inactive. |
 | **Refresh-Rate Switching Edge Cases** | `v5.3` removed the erroneous VRR-range patch and restored fixed timing (`min = max = 0x2222222`), resolving the prior 144 Hz crash (verified via `ZhiyuRefresh` at 144 Hz without crashing). Long-term edge cases when switching modes directly in System Settings remain pending review; default `120 Hz` is recommended. |
 | **Photo Booth Live Preview** | **Resolved (confirmed working on device, 2026-12-31)**; previously black due to `TurnipMetal` `Texture.mm` returning `0` instead of `0x17` for `MTLTextureUsageUnknown` |
 | **Apple Universal Control** | Blocked by non-Apple hardware attestation / IDS trust (worked around via `Deskflow v1.27.0` above). |
-| **Auto-Rotation Orientation Lock UI** | Headless `sm8750-rotated` daemon is deployed, but lacks a menu-bar lock toggle. |
+| **Auto-Rotation Orientation Lock UI** | **Resolved**: integrated into user-space [`ZhiyuControl.app`](./source/ZhiyuControl/) (`SIGSTOP`/`SIGCONT` toggle, alongside 8 quick controls). |
 | **Rear Camera Auto-Focus (AF)** | Fixed focus at present; VCM actuator node exists in stock DTBO, CDAF not yet integrated. |
 | **Remaining Unmerged Upstream Features (OnePlus `v1.1.0` / Y700 `v1.0.2-elden`)** | Not yet merged: `TurnipMetal 1.1.0` rebuild, fast-charge reboot retention (no 5 W drop), Bluetooth sleep FIFO fix, XProtect/Live Text restoration, 4K120 DSC, etc. |
 | **Official Pogo Keyboard / Stylus** | Not adapted (accessories not owned / skipped). |
@@ -340,7 +339,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 ## Call for Help / Community Collaboration
 
-The following 3 open items have clear boundaries and reproducible field data. Ideas, Issues, and PRs from other SM8750 / macOS porters are warmly welcome:
+The following 2 open items have clear boundaries and reproducible field data. Ideas, Issues, and PRs from other SM8750 / macOS porters are warmly welcome:
 
 1. **[High] Chrome & System Settings Locked at 60 Hz on Fixed 120 Hz (Non-ProMotion) Panel**
    - **Verified 120 Hz benchmark (`v5.3-pr26 + sm8750-gpu-boost=1`, see [`TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60#issuecomment-8242039317))**:
@@ -353,9 +352,6 @@ The following 3 open items have clear boundaries and reproducible field data. Id
 2. **[Medium] Red Smearing Returns When True Tone / Night Shift Is Enabled**
    - Completely disappears when both are off. `DpuUcsc.h` enables hardcoded `gamma 2.2` and marks its FP16 coefficient layout as `inferred`.
    - **What would help**: Insight on whether this is a `UCSC v1.1` pipeline issue (testable by routing to `DSPP PCC`) or physical KSF red-phosphor lag on warm-white backgrounds.
-3. **[Low] Metallic Objects Triggering Touchscreen Taps**
-   - `ZhiyuTouch.cpp` `applyLenovoRestore()` sends Lenovo's stock 11 commands (no glove mode), but `report()` drops `NT36526E` slot byte `p[5]` (`width`) and hardcodes `palm = false`.
-   - **What would help**: Empirical `NT36526E` `p[5]` ranges for fingertips vs unintended conductive objects, or conservative palm-rejection thresholds.
 
 ---
 
