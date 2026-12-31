@@ -73,7 +73,7 @@
 | **开原彩/夜览时仍有红拖影（待协作）** | 关闭「夜览 + 原彩」后红拖影完全消失；代码审计发现开启任一项即启用 `DpuUcsc.h`（强制 `gamma 2.2` 且系数格式注释标注为 `inferred` 推断）。待区分是 `UCSC` 驱动问题（可切 `DSPP PCC` 根治）还是 `CSOT NT36526` 暖白底物理红尾 |
 | **金属物品可触发触控屏点击（次要｜待协作）** | 手持导电金属物将人体电容耦合至电容屏电极（物理特性占主因）；已核查 `ZhiyuTouch.cpp` `applyLenovoRestore()` 为联想原厂 11 条命令（未开手套模式），但 `report()` 丢弃了 `NT36526E` 6 字节触点帧中的 `p[5]`（宽度 `width`）且将 `palm` 写死为 `false`，导致 `TouchNative.h` 防误触取消逻辑未触发 |
 | **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
-| **Photo Booth 实时预览** | 实时预览黑屏（拍照成片正常）；**借自 Y700 四代（Wave 18）**的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`）已在本地源码起草，但**尚未重新编译部署与验证** |
+| **Photo Booth 实时预览** | **已解决（2026-12-31 用户实测确认正常）**；原黑屏系 `TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` 返回 `0` 而非 `0x17`，现已不再复现 |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
 | **重力旋屏方向锁定菜单栏** | `sm8750-rotated` 自动旋屏守护已部署，暂缺图形化方向锁定菜单栏开关 |
 | **后置摄像头自动对焦（AF）** | 当前为定焦，近拍文档微虚；原厂 DTBO 已有 VCM 供电与节点，待接入 CDAF |
@@ -176,7 +176,7 @@
 | 同上（一加 `v1.0.0` ~ `v1.1.0`） | USB-C 主机（`Sm8750UsbHost`/`Sm8750XhciHost`）与 DP（`Sm8750Dp`）驱动底座、`Sm8750Camera` ISP 与扩展底座、重力旋屏守护 `Sm8750Rotate`、`sysfix` 系统偏好方案、`boot/stage0/stage0.c` 入口跳转与 SPMI 轮询思路 | 底座/方案借用；USB/DP、双摄与 B 槽液态玻璃选单叠加了上节所述小新独有开发 | **待复核** |
 | **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)**（`v1.0.0` ~ `v1.0.2-elden`） | 液态玻璃触控锁屏 `EldenUnlock` + 内核免权限虚拟键盘 HID `EldenVirtualKbdHID` | 适配 `3504×2190` 面板与小新 `Sm8750Policy`、补接管守护 | **已验证** |
 | 同上（Y700 四代） | `EldenSdhc` 驱动底座（含 `ldob9` 不碰 `ldob8` 原则）、QUP1 SE4 触控 GENI SE-DMA 思路、80% 限充/旁路架构思路、外接扩展坞防深睡锁、Wi-Fi 单簇 `mbuf` 直拷、旧版 `EldenKeyboard.app`（已退役） | 底座/思路借用；TF 卡 BH201、小新 `NT36526E` SE-DMA SMMU CB3 适配与 `9.4 A`/涓流修复为小新独有 | **待复核** |
-| 同上（Y700 四代 Wave 18） | Photo Booth 实时预览黑屏的 `TurnipMetal` `Texture.mm` 3 行补丁（`MTLTextureUsageUnknown` `0` → `0x17`） | 本地源码已按上游补丁起草，**尚未重新编译部署** | **已知问题（待编测）** |
+| 同上（Y700 四代 Wave 18） | Photo Booth 实时预览修复（`TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` `0` → `0x17`） | 参考上游补丁 | **已解决（实测正常）** |
 | **[VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)** | `OutputVolume.h` 音量曲线（`transfer function = 5`，50% = `-18 dB` 贴近安卓）与四舍五入缩放、`SpeakerRoute.h` 四扬声器随旋屏 `0/90/180/270°` 声道映射、`Sm8750Torch` 后置手电筒驱动与 `erhai-torch` CLI（原始来源 **[lenzhang/UniXNU-xiaomipad8pro](https://github.com/lenzhang/UniXNU-xiaomipad8pro)**） | 适配本地 `zhiyu_log`、`org.zhiyu.driver.*` 与 TB378FC 默认 SPMI 地址/参数（`0x0c400000` / `0x0c42d000` / `0x0c440000` / `0x0c500000`，通道掩码 `0x09`，上限 `200 mA`）；编译并固化至活动槽 `boot_b`（`v5.4`） | **已验证** |
 | **UniXNU**（Leo Zhang / 小米平板 8 Pro） | SM8750 原生 macOS 早期核心驱动源头与 Stage 0 选择器历史渊源 | 经一加/Y700/zhiyu 间接承继 | 上游源头 |
 | **第三方开源工具** | `TrebleDroid Android 16 GSI`（DSU 临时 root）、`BlackHole 2ch v0.7.1`（虚拟声卡路由）、`Deskflow v1.27.0`（跨屏键鼠剪贴板）、`OrbStack`（Mac 本地 ARM64 编译环境） | 作为运行或构建基础工具组合使用 | 工具依赖 |
@@ -338,7 +338,7 @@
 
 **系统版本策略：固定保持 macOS 27.3（`26C62`）、不升级 macOS 27.3.1**（避免重做 128 GiB 系统盘）。
 
-- **P0（收尾立即可做）**：补齐**重启进桌面后的双摄预览与切换验证**；编译部署借自 Y700 四代（Wave 18）、本地已起草 3 行的 `TurnipMetal` `Texture.mm` 补丁修复 Photo Booth 实时预览黑屏（同步评估 `TurnipMetal 1.1.0`）。
+- **P0（收尾立即可做）**：补齐**重启进桌面后的双摄预览与切换验证**；评估升级 `TurnipMetal 1.1.0`（Photo Booth 实时预览黑屏已确认解决）。
 - **P1（核心日常体验复核与上游跟进）**：跟进 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 上游反馈（评估 `TurnipMetal PR #4 / #29 / #36` 组合与 DCVS 频率 floor 改善 `3504×2190` 重帧长尾）；逐项补齐 2026-12-30/31 新增项（`v5.3-pr26` / `sysfix` / `zhiyu-dsp v2.7` 过夜待机 / 物理按键 / 原彩夜览 / USB 恢复 / B 槽选单）独立复核；核查屏幕亮度曲线、ALS 自动亮度与刷新率切换边界；评估合入一加 `v1.1.0` 其余未合入补丁（快充重启不掉 5W、蓝牙睡死 FIFO、XProtect/实况文本等）；补齐旋屏方向锁定菜单栏开关。
 - **P2（后续进阶探索）**：后摄自动对焦（AF）与色彩校准、USB-C 外设实插读写与 DP 音频、UFS WriteBooster 调优、后置闪光灯。
 
