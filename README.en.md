@@ -21,7 +21,7 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 | **Device** | Xiaoxin Pad Pro GT 13 (`TB378FC`, 12 GB + 256 GB) |
 | **SoC** | Qualcomm Snapdragon 8 Elite (`SM8750P`) |
 | **macOS** | macOS 27.3 (`26C62`), 128 GiB APFS logical volume (**intentionally staying on 27.3 (26C62), not upgrading to macOS 27.3.1** to avoid rebuilding the 128 GiB system volume) |
-| **Stock Android** | ZUXOS `2.0.10.169` preserved intact on Slot B (`_b`, 80 GiB `userdata`; 2026-12-30 added a tested Slot B Stage 0 Liquid Glass dual-boot menu while keeping an offline stock `boot_b` backup for lossless restore) |
+| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; Slot B `boot_b` runs `v5.5` Liquid Glass dual-boot menu with offline `boot_a_278.img` / `boot_b.img` backups) |
 | **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`, still latest upstream) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); Stage 4 selectively backports fixes from Y700 Gen 4 (upstream latest `v1.0.2-elden`) and OnePlus Pad 2 Pro (upstream latest `v1.1.0`) |
 
 ---
@@ -40,7 +40,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Touch & Lock Screen** | Multi-touch + Liquid Glass Touch Lock Screen (`EldenUnlock`) + Kernel Virtual Keyboard HID | **Verified** | `ZhiyuTouch` exposes zero-TCC `EldenVirtualKbdHID`; standalone PIN/gesture lock & unlock verified without a host computer |
 | **Base Wireless** | Wi-Fi 7 (WCN7860) + Bluetooth 5.4 basic connectivity | **Verified** | Baseline Wi-Fi and Bluetooth connections work (Stage 4 v5/v5.1 Wi-Fi & AirDrop improvements listed under Pending Review below) |
 | **Base Power & Sleep** | Basic charging, Sleep/Wake, SCM Anti-Hang (`3d363530`) | **Verified** | Baseline charging and sleep/wake work with SCM anti-hang patch merged (charge limit/bypass & LPM 607 MHz listed under Pending Review below) |
-| **Audio Playback** | Built-in Quad Speakers (`v5.4` curve & routing) | **Verified** | Verified all four `AW88480` amps differ only in `0x07` (TDM slot) and landscape L/R test confirmed `slot 0/2` left, `slot 1/3` right. `v5.4` merges `OutputVolume.h` (`transfer function = 5`) and `SpeakerRoute.h` (0/90/180/270° rotation routing), flashed to `boot_b` with clean cold-boot serial. |
+| **Audio & Rear Torch** | Built-in Quad Speakers (`v5.5` curve & routing) + Rear Flash / Torch (`Sm8750Torch`) | **Verified** | Verified all four `AW88480` amps differ only in `0x07` (TDM slot) and `slot 0/2` left / `slot 1/3` right. Merges `OutputVolume.h`, `SpeakerRoute.h`, and `Sm8750Torch` (from [`VoidDel`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) / [`UniXNU`](https://github.com/lenzhang/UniXNU-xiaomipad8pro), PM8550 channels `<1 4>`, mask `0x09`, `200 mA` max); `zhiyu-torch on 100 3` flash & auto-off verified on device. |
 
 ### 2. Tested / Configured (Pending Independent Review)
 
@@ -84,14 +84,13 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 | Feature | Notes |
 | :--- | :--- |
-| **USB-C Host Peripherals (Thumb Drives, SSDs, Card Readers, USB Hubs)** | Apple xHCI init, DP 4K 60Hz, and controller reclaim were tested; USB-C external drive verified working (2026-12-31). |
+| **More USB-C Peripherals (Thumb Drives, Card Readers, Multi-Port Hubs)** | External SSD/drive and 4K 60Hz display verified working (2026-12-31); broader hub/card-reader compatibility not yet swept. |
 | **DisplayPort Audio (DP Audio)** | Video output tested only; DP audio passthrough not tested. |
 | **Type-C Wired Audio (Digital / Analog)** | Not tested; analog headset requires dedicated WCD939x work. |
 | **Built-in Dual Microphones** | No standalone recording test logged yet. |
 | **Ambient Light Auto-Brightness & Brightness Curve** | Low-brightness comfort, linearity, and ALS auto-brightness not yet audited. |
 | **Finder exFAT Write Fix (`bb625f3c`)** | MicroSD was tested formatted as APFS; exFAT write behavior not independently tested. |
 | **Overnight Empty USB-C Deep-Sleep Drain (`6fe42da5`)** | Short sleep/wake tested; overnight drain not audited. |
-| **Rear Flash / Torch (`Sm8750Torch`)** | **Verified (`v5.4` flashed to `boot_b`)** | Borrowed from [`VoidDel/XiaoxinPad-Pro-GT13-macOS`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) (originally from [`lenzhang/UniXNU-xiaomipad8pro`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)), adapted to local `zhiyu_log` and TB378FC SPMI defaults (PM8550 channels `<1 4>`, mask `0x09`, `200 mA` max). Cold-boot serial verified `level 2` ready in `24.5s`; real-hardware `zhiyu-torch on 100 3` flash and auto-off passed. |
 | **Qualcomm EDL (9008) Local Unbrick** | No public TB378FC-signed Firehose programmer exists; unverified. |
 
 ---

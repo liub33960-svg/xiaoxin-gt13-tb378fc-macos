@@ -21,7 +21,7 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.169`（B 槽 `_b` 80 GiB `userdata` 完整保留；2026-12-30 已进阶实测 B 槽 Stage 0 液态玻璃双系统选单，同时离线留存原厂 `boot_b` 随时无损还原） |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役 `boot_b` 固化 `v5.5` 极简蓝黄液态玻璃双系统选单，同时离线留存原厂 `boot_a_278.img` / `boot_b.img` 随时无损还原） |
 | **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`，上游最新仍为此版）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已按需精选合入 Y700 四代（上游最新 `v1.0.2-elden`）与一加 Pad 2 Pro（上游最新 `v1.1.0`）多项核心修复（其余未合入项见下文路线图） |
 
 ---
@@ -40,7 +40,7 @@
 | **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），实测脱离电脑独立 PIN / 手势锁屏解锁 |
 | **基础无线连接** | Wi-Fi 7（WCN7860）+ 蓝牙 5.4 基础连接 | **已验证** | 基线可正常连接 Wi-Fi 与蓝牙（阶段四 v5/v5.1 Wi-Fi 稳态与 AirDrop 改进见下表「待复核」栏） |
 | **基础电源与休眠** | 基础充电、休眠唤醒与防睡死补丁（`3d363530`） | **已验证** | 基线充电、休眠与唤醒正常，已合入 SCM 防睡死补丁（80% 限充 / 纯旁路供电与低电量 607 MHz 见下表「待复核」栏） |
-| **音频播放** | 内置四扬声器外放（`v5.4` 含音量曲线与四向声道） | **已验证** | 核实 4 颗 `AW88480` 功放 106 寄存器仅 `0x07`（TDM slot）不同且横屏实测 L/R 映射正确（`slot 0/2` 左、`slot 1/3` 右）；`v5.4` 已合入 `OutputVolume.h`（`transfer function = 5`）与 `SpeakerRoute.h`（随旋屏切声道）并固化至 `boot_b`，冷启串口全绿 |
+| **音频播放与手电筒** | 内置四扬声器外放（`v5.5` 含音量曲线与四向声道）+ 后置闪光灯 / 手电筒（`Sm8750Torch`） | **已验证** | 核实 4 颗 `AW88480` 功放 106 寄存器仅 `0x07`（TDM slot）不同且横屏实测 L/R 映射正确（`slot 0/2` 左、`slot 1/3` 右）；合入 `OutputVolume.h`、`SpeakerRoute.h` 与 `Sm8750Torch`（借自 [`VoidDel`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) / [`UniXNU`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)，PM8550 通道 `<1 4>` 掩码 `0x09`，上限 `200 mA`），实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
 
 ### 2. 已实测 / 已配置（待独立复核）
 
@@ -86,14 +86,13 @@
 
 | 功能项 | 未验证说明 |
 | :--- | :--- |
-| **USB-C 主机模式实插外设（U 盘 / 移动硬盘 / 读卡器 / 扩展坞 USB 设备）** | 仅验证了 Apple xHCI 上线、DP 4K 60Hz 输出与热拔回收，USB-C 外接移动硬盘已实测可用（2026-12-31） |
+| **USB-C 更多外设（U 盘 / 读卡器 / 多口扩展坞）** | 外接移动硬盘与 4K 60Hz 外接显示器均已实测可用（2026-12-31）；其余多品牌读卡器与扩展坞兼容性尚未广泛覆盖 |
 | **Type-C 外接显示器音频（DP Audio）** | 仅实测视频输出，未测试 DP 音频直通 |
 | **Type-C 有线耳机（数字 / 模拟）** | 未实测；模拟耳机需单独适配 WCD939x |
 | **内置双麦克风录音** | 未做独立录音质量与降噪实测 |
 | **环境光自动亮度与亮度曲线细节** | 未专项实测低亮度舒适度、线性度与自动亮度联动 |
 | **Finder 向 exFAT 外置卷写入（`bb625f3c`）** | TF 卡实测采用 APFS 抹盘读写，exFAT 写入未做独立回归验证 |
 | **空 USB-C 口过夜长待机耗电（`6fe42da5`）** | 仅验证常规休眠唤醒，未做过夜深度待机掉电与该补丁单独回归 |
-| **后置闪光灯 / 手电筒（`Sm8750Torch`）** | **已验证（`v5.4` 固化至 `boot_b`）** | 借用 [`VoidDel/XiaoxinPad-Pro-GT13-macOS`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)（原始来源 [`lenzhang/UniXNU-xiaomipad8pro`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)），适配本地 `zhiyu_log` 与 TB378FC SPMI 默认参数（PM8550 通道 `<1 4>`，掩码 `0x09`，上限 `200 mA`）；冷启 `24.5s` 串口确认 `level 2` 就绪，实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
 | **高通 9008（EDL）硬砖本地自救** | 公开网络无 `TB378FC` 签名 Firehose 引导文件，未验证本地 9008 恢复能力 |
 
 ---
