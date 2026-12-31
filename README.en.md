@@ -90,7 +90,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Built-in Dual Microphones** | No standalone recording test logged yet. |
 | **Ambient Light Auto-Brightness & Brightness Curve** | Low-brightness comfort, linearity, and ALS auto-brightness not yet audited. |
 | **Finder exFAT Write Fix (`bb625f3c`)** | MicroSD was tested formatted as APFS; exFAT write behavior not independently tested. |
-| **Overnight Empty USB-C Deep-Sleep Drain (`6fe42da5`)** | Short sleep/wake tested; overnight drain not audited. |
+| **Overnight Deep-Sleep Drain (`zhiyu-dsp v2.7` + `pmset` + `6fe42da5`)** | **Verified (normal)**: ~**2% battery drain overnight** on real hardware (2026-12-31). |
 | **Qualcomm EDL (9008) Local Unbrick** | No public TB378FC-signed Firehose programmer exists; unverified. |
 
 ---
