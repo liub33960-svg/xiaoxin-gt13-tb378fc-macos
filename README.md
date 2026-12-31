@@ -201,6 +201,32 @@
 
 > **记录规范**：每一项更新（含今日与此前所有阶段）均按「**来源标签 + 问题（具体现象与根因）→ 解决（方法）→ 更新（结果与验证状态）**」如实说明，绝不把借自上游的内容写成原创。
 
+### 2027-01-01（`v5.51 ~ v5.60` / Release `v1.2.0`：TurnipMetal v1.2.0 全核心、AWDL 防断网、联想 HQ 电池遥测、`boot-args` 精简、串口降噪、`ZhiyuControl.app` 快捷开关）
+
+1. **【借自 `yzddmr6/TurnipMetal v1.2.0`：`a82d47b` + `3216cda` + `f4c0168` + `3776d42`】回迁全部四项性能核心（`v5.54 ~ v5.56`）**
+   - **问题（现象与根因）**：旧版 26C62 本地分支缺少 `TurnipMetal v1.2.0` 的 `GpuSpace` 分片释放锁与后端 `Freed<T>` 异步回收等核心路径。
+   - **解决（方法）**：回迁 `f4c0168`（`GpuSpace.h/.cpp` 2 MiB 分片释放 `lock_`）与 `3776d42`（`backend/{adreno.h,device.h,jobs.cc,heap.cc,memory.cc}`），并用新 `adreno.h` 全量重编全部 26 个 `driver/*.mm`（消除 `+8 B` 结构体偏移 ABI 错位），签出 `TurnipMetal_377_clean.bundle`（TrustCache `8 → 9`）。
+   - **更新（结果与验证状态）**：免刷与独立冷启验证通过，零 `WindowServer` 崩溃、零 panic —— **已验证**。
+
+2. **【借自 `yzddmr6/onepluspad-2pro-macos v1.2.0` `4f6968e`】AWDL 换信道重建链路（`v5.57`）**
+   - **问题（现象与根因）**：开启「所有人」AirDrop 时与 Wi-Fi 争用信道导致断网或卡顿。
+   - **解决（方法）**：按 `build-zhiyu.py` 完整逻辑（保留联想 `V1A` `kWmiCfgFlags2` 与 `GpuAddon` 固件加载）回迁 `4f6968e` 到 `Sm8750Wifi.cpp`、`WifiAssoc.h`、`WifiAwdlBridge.h`、`WifiHw.h`。
+   - **更新（结果与验证状态）**：用户实测开启「所有人」AirDrop 与 Wi-Fi 不再冲突，隔空传输速度约 **`4 MB/s`（~32 Mbps）** —— **已验证**。
+
+3. **【借自 `VoidDel/XiaoxinPad-Pro-GT13-macOS` `669f24b` + `8971751` + `fa92081`】联想 HQ 电池遥测（`v5.58`）**
+   - **问题（现象与根因）**：旧版 `ZhiyuPower` 缺少联想电池健康度（SOH）、总输入电流与 PD PPS 识别。
+   - **解决（方法）**：回迁 `PbmLayoutLenovo = 3` 与 `PBM_OP_HQ_GET = 0x60u` 到 `BatteryBattmgr.{h,c}` / `PowerSource.cpp` / `ZhiyuPower.cpp`，保留 `ZhiyuChargeLimit` 白名单 `0x31 prop=10` 不变。
+   - **更新（结果与验证状态）**：平板 `ioreg -r -c ZhiyuPower -d 1` 实测命中 `"BatterySOHPercent" = 100`、`"IBUSTotalMA" = 1172` —— **已验证**。
+
+4. **【小新 GT13 独有整合】`boot-args` 精简 + 串口全链路降噪（`v5.59 ~ v5.60`）**
+   - **问题（现象与根因）**：`m3_kernel_args` 加 `--extra-cmdline` 已达 `1012` 字节，贴近 `1024` 硬上限且 `launchd` 日志尾部截断；同时 `Sm8750Dwc3`、`Sm8750Wifi` 与 `Sm8750Wifi80211` 开机高频流水账将串口日志堆至 `489 KB` / `4,807` 行。
+   - **解决（方法）**：将 `sm8750-wifi-{iova,native-boot,phy,country}` 与 `sm8750-gpu-boost` 收进驱动默认值（仍支持覆盖），`board.toml` 移除冗余项；静音 `Dwc3Gadget.h` per-EP 高频事件、`Sm8750Wifi.cpp` 逐条寄存器 `write`、`Sm8750Wifi80211.h` 逐次 `selector` 打印并下调 `IOUC failure` / `SIOCGIFMEDIA` 提示上限。
+   - **更新（结果与验证状态）**：已正式固化至活动槽 **`boot_a`**（AVB `SHA256_RSA4096`，SHA-256 `be131f7612e8412caa6896db68a473494c92c7b2f3b9e414e20b80c69c8d4c5c`）；`boot-args` **`1012 → 872` B**（不再截断，留出 `152` B 余量），冷启串口日志 **`489 KB / 4,807 行 → 262 KB / 2,694 行`**（`Sm8750Dwc3` `526 → 108`、`Sm8750Wifi write` `95 → 0`、`Sm8750Wifi80211` `219 → 83`），`domain is CN`、`step 714: associated`、`the PHY HE`、`ZhiyuChargeLimit: enabled`、零 panic / 零 `Denying core dump` —— **已验证**。
+
+5. **【小新用户态】`ZhiyuControl.app` 快捷开关与 Deskflow `#10471` 崩溃修复**
+   - **Deskflow 崩溃**：平板 `~/Library/Logs/DiagnosticReports/deskflow-core-*.ips` 确认撞上 `deskflow/deskflow#10471`（后台线程调用 `HIToolbox` 输入法 API 触发 `SIGTRAP`）；在 `~/Library/Deskflow/Deskflow.conf` 添加 `[client] languageSync=false` 后恢复稳定连接。
+   - **`ZhiyuControl.app`（随 Release `v1.2.0` 发布）**：新增「**Wi-Fi：低延迟 / 省电**」（`sysctl machdep.sm8750_wifi_ps`）与「**AirPlay 扩展屏**」（`com.apple.controlcenter AirPlayRecieverEnabled`）快捷开关。
+
 ### 2026-12-30 晚 ~ 2026-12-31（`v5.3-pr26` 固化、红拖影破案、卡顿精确定位与 `TurnipMetal#60`、`zhiyu-dsp v2.7` 休眠修复）
 
 1. **【触控 SE-DMA 思路借自 Y700 四代 + 小新 SMMU CB3 适配 / 热调度借自一加 `6b110080` / 显存池借自 `TurnipMetal PR #26`】`v5.3 → v5.3-pr26` 正式固化（触控提速 9.2× + 固定时序修 144Hz 崩溃 + 15s 显存池）**

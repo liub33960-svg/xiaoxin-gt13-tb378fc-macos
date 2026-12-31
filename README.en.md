@@ -180,6 +180,32 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 > **Format Standard**: Every update explicitly documents its **origin tag** (TB378FC-exclusive vs. upstream source), **Problem (symptom & root cause)**, **Solution (method)**, and **Update (result & verification status: Verified / Pending Review)**.
 
+### 2027-01-01 (`v5.51 – v5.60` / Release `v1.2.0`: Full TurnipMetal v1.2.0 Core, AWDL Fix, Lenovo HQ Battery Telemetry, Lean `boot-args`, Quiet Serial, `ZhiyuControl.app`)
+
+1. **[Backported from `yzddmr6/TurnipMetal v1.2.0`: `a82d47b` + `3216cda` + `f4c0168` + `3776d42`] Complete 4-Part Performance Core (`v5.54 – v5.56`)**
+   - **Problem**: Local 26C62 tree lacked `GpuSpace` chunked unlock and backend `Freed<T>` async reclamation from TurnipMetal v1.2.0.
+   - **Solution**: Backported `f4c0168` (`GpuSpace.h/.cpp` 2 MiB chunked unlock) and `3776d42` (`backend/{adreno.h,device.h,jobs.cc,heap.cc,memory.cc}`), and rebuilt all 26 `driver/*.mm` files against the updated `adreno.h` (+8 B ABI fix), shipping `TurnipMetal_377_clean.bundle` (TrustCache `8 → 9`).
+   - **Update**: Clean cold boot, zero `WindowServer` crashes, zero panics — **Verified**.
+
+2. **[Backported from `yzddmr6/onepluspad-2pro-macos v1.2.0` `4f6968e`] AWDL Channel-Switch Link Rebuild (`v5.57`)**
+   - **Problem**: AirDrop set to "Everyone" conflicted with active Wi-Fi connections.
+   - **Solution**: Backported `4f6968e` into `Sm8750Wifi.cpp`, `WifiAssoc.h`, `WifiAwdlBridge.h`, and `WifiHw.h` while preserving Lenovo `V1A` `kWmiCfgFlags2` and `GpuAddon` firmware loading.
+   - **Update**: AirDrop ("Everyone") and Wi-Fi coexist stably at **`~4 MB/s` (~32 Mbps)** — **Verified**.
+
+3. **[Backported from `VoidDel/XiaoxinPad-Pro-GT13-macOS` `669f24b` + `8971751` + `fa92081`] Lenovo HQ Battery Telemetry (`v5.58`)**
+   - **Problem**: Missing battery health (SOH), total input current, and PD PPS classification in `ZhiyuPower`.
+   - **Solution**: Backported `PbmLayoutLenovo = 3` and `PBM_OP_HQ_GET = 0x60u` while keeping `ZhiyuChargeLimit` whitelist (`0x31 prop=10`) untouched.
+   - **Update**: Live `ioreg -r -c ZhiyuPower -d 1` confirmed `"BatterySOHPercent" = 100` and `"IBUSTotalMA" = 1172` — **Verified**.
+
+4. **[TB378FC-Exclusive] Lean `boot-args` + Full-Chain Serial Log Reduction (`v5.59 – v5.60`)**
+   - **Problem**: `m3_kernel_args` + `--extra-cmdline` hit `1012` bytes (dangerously close to the `1024`-byte limit and truncated in `launchd` logs); `Sm8750Dwc3`, `Sm8750Wifi`, and `Sm8750Wifi80211` flooded serial logs (`489 KB` / `4,807` lines).
+   - **Solution**: Moved `sm8750-wifi-{iova,native-boot,phy,country}` and `sm8750-gpu-boost` to driver defaults (still overridable via boot-arg), dropped redundant entries from `board.toml`, silenced per-EP DWC3 chatter, per-register Wi-Fi `write` logs, and per-call `selector` logs, and lowered `IOUC failure` / `SIOCGIFMEDIA` caps.
+   - **Update**: Flashed to active slot **`boot_a`** (AVB `SHA256_RSA4096`, SHA-256 `be131f7612e8412caa6896db68a473494c92c7b2f3b9e414e20b80c69c8d4c5c`); `boot-args` reduced **`1012 → 872` B** (no truncation, `152` B headroom); cold-boot serial reduced **`489 KB / 4,807 lines → 262 KB / 2,694 lines`** (`Sm8750Dwc3` `526 → 108`, `Sm8750Wifi write` `95 → 0`, `Sm8750Wifi80211` `219 → 83`); `domain is CN`, `step 714: associated`, `the PHY HE`, `ZhiyuChargeLimit: enabled`, zero panics — **Verified**.
+
+5. **[Userspace] `ZhiyuControl.app` Quick Toggles & Deskflow `#10471` Crash Workaround**
+   - **Deskflow**: Diagnosed `deskflow/deskflow#10471` (`HIToolbox` main-thread assertion `SIGTRAP`); added `[client] languageSync=false` in `~/Library/Deskflow/Deskflow.conf`.
+   - **`ZhiyuControl.app` (attached to Release `v1.2.0`)**: Added **Wi-Fi Low-Latency / Power-Save** (`machdep.sm8750_wifi_ps`) and **AirPlay Receiver** (`com.apple.controlcenter AirPlayRecieverEnabled`) toggles.
+
 ### 2026-12-30 Late – 2026-12-31 (`v5.3-pr26`, Red Smearing Solved, Stutter Pinpointed + `TurnipMetal#60`, `zhiyu-dsp v2.7`)
 
 1. **[Touch SE-DMA concept from Y700 + TB378FC SMMU CB3 / Thermal `6b110080` from OnePlus / `PR #26` from TurnipMetal] `v5.3 → v5.3-pr26` Flashed (9.2× Faster Touch SPI + Fixed Display Timing + 15 s Memoryless Pool)**
