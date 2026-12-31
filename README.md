@@ -21,7 +21,7 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役 `boot_b` 固化 `v5.5` 极简蓝黄液态玻璃双系统选单，同时离线留存原厂 `boot_a_278.img` / `boot_b.img` 随时无损还原） |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役 `boot_b` 固化 `v5.60` 极简蓝黄液态玻璃双系统选单，同时离线留存原厂 `boot_a_278.img` / `boot_b.img` 随时无损还原） |
 | **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`，上游最新仍为此版）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已按需精选合入 Y700 四代（上游最新 `v1.0.2-elden`）与一加 Pad 2 Pro（上游最新 `v1.1.0`）多项核心修复（其余未合入项见下文路线图） |
 
 ---
@@ -40,7 +40,7 @@
 | **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），实测脱离电脑独立 PIN / 手势锁屏解锁 |
 | **基础无线连接** | Wi-Fi 7（WCN7860）+ 蓝牙 5.4 基础连接 | **已验证** | 基线可正常连接 Wi-Fi 与蓝牙（阶段四 v5/v5.1 Wi-Fi 稳态与 AirDrop 改进见下表「待复核」栏） |
 | **基础电源与休眠** | 基础充电、休眠唤醒与防睡死补丁（`3d363530`） | **已验证** | 基线充电、休眠与唤醒正常，已合入 SCM 防睡死补丁（80% 限充 / 纯旁路供电与低电量 607 MHz 见下表「待复核」栏） |
-| **音频播放与手电筒** | 内置四扬声器外放（`v5.5` 含音量曲线与四向声道）+ 后置闪光灯 / 手电筒（`Sm8750Torch`） | **已验证** | 核实 4 颗 `AW88480` 功放 106 寄存器仅 `0x07`（TDM slot）不同且横屏实测 L/R 映射正确（`slot 0/2` 左、`slot 1/3` 右）；合入 `OutputVolume.h`、`SpeakerRoute.h` 与 `Sm8750Torch`（借自 [`VoidDel`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) / [`UniXNU`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)，PM8550 通道 `<1 4>` 掩码 `0x09`，上限 `200 mA`），实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
+| **音频播放与手电筒** | 内置四扬声器外放（`v5.60` 含音量曲线与四向声道）+ 后置闪光灯 / 手电筒（`Sm8750Torch`） | **已验证** | 核实 4 颗 `AW88480` 功放 106 寄存器仅 `0x07`（TDM slot）不同且横屏实测 L/R 映射正确（`slot 0/2` 左、`slot 1/3` 右）；合入 `OutputVolume.h`、`SpeakerRoute.h` 与 `Sm8750Torch`（借自 [`VoidDel`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) / [`UniXNU`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)，PM8550 通道 `<1 4>` 掩码 `0x09`，上限 `200 mA`），实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
 
 ### 2. 已实测 / 已配置（待独立复核）
 
