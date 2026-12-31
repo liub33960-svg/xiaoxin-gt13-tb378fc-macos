@@ -1,6 +1,6 @@
-# zhiyu-dsp v4.1（小新 Pad Pro GT 13 / TB378FC 独家外放音效引擎）
+# zhiyu-dsp v4.1：优化 macOS 下声音单薄，模仿原厂系统立体音效
 
-面向超薄四扬声器平板（4 × `AW88480` 全频 SmartPA）的纯原生 `arm64` C++ 实时类杜比 DSP 引擎，零第三方依赖（仅借用开源 `BlackHole 2ch` 做虚拟音频路由）。
+面向小新 Pad Pro GT 13（`TB378FC`，4 × `AW88480` 全频 SmartPA）的独家外放优化方案。纯原生 `arm64` C++ 实时 DSP 引擎，零第三方依赖（仅借用开源 `BlackHole 2ch` 做虚拟音频路由）。
 
 ## 核心特性
 - **释放 `+8.8 dB` 满幅响度**：修复旧版 `hwVolume=0.88` 在 `OutputVolume.h` `-60..0 dB` 对数曲线下误砍 `-7.2 dB` 的问题，改为 `hwVolume=0.99`（`-0.6 dB`）+ `ceilingDb=-1.6 dB`。
