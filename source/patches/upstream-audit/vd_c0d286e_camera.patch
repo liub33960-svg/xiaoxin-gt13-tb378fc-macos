@@ -1,0 +1,1242 @@
+From c0d286eb899ec2828a8088d8a4ec2dcd277a47f4 Mon Sep 17 00:00:00 2001
+From: VoidDel <VoidDel@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:47:31 +0800
+Subject: [PATCH] camera: wire TB378FC OV13B10/GC08A8/DW9807 and fix ISP
+ rotation & highlight clipping
+
+- Wire Lenovo TB378FC dual cameras into live Sm8750Camera kext:
+  - Rear OV13B10 (0x36, CCI0 Master 0, MCLK3 19.2 MHz XO, TLMM GPIO 11 reset,
+    CSIPHY5 560 MHz, 2104x1560 30 fps GRBG) with Linux v6.12 Ov13b10Tables.h
+  - Front GC08A8 (0x31, software I2C GPIO 117/118, MCLK4 19.2 MHz XO,
+    TLMM GPIO 7 reset, CSIPHY1 336 MHz, 3264x2448 30 fps RGGB)
+  - Rear DW9807 VCM (0x0c, separate 2-byte MSB/LSB writes clamped to 0..400)
+  - Raise SMMU camera arena ceiling to 24 MiB for 3264x2448 ping-pong buffers
+- Fix ErhaiCameraIsp for TB378FC:
+  - Configure upright landscape orientation (rear/front rotate180=0) and
+    disable OnePlus SC1300CS/SC820CS lens shading (use_erhai_shading=0)
+  - Add highlight clip desaturation roll-off in erhaiIspShadePixelCcm so
+    saturated white lights stay neutral white instead of turning purple
+- Expand zhiyu_camera_host and isp_host regression tests and update READMEs
+---
+ README.en.md                                  |   5 +-
+ README.md                                     |   8 +-
+ boards/zhiyu/board.toml                       |   3 +
+ drivers/soc/camera/CameraHw.h                 |  41 +++++--
+ drivers/soc/camera/CameraLease.h              |  12 +-
+ drivers/soc/camera/CameraPower.h              |  57 ++++++---
+ drivers/soc/camera/CameraSmmuWindow.h         |   5 +-
+ drivers/soc/camera/CameraStream.h             |  45 ++++----
+ drivers/soc/camera/CameraSurvey.h             |   3 +
+ drivers/soc/camera/CameraTables.h             |   3 +
+ drivers/soc/camera/CciMaster.h                |   4 +-
+ drivers/soc/camera/ErhaiCameraIsp.h           |  56 +++++++--
+ drivers/soc/camera/LensMotor.h                |  35 +++++-
+ drivers/soc/camera/NOTICE.md                  |   2 +
+ drivers/soc/camera/Ov13b10Tables.h            |  55 +++++++++
+ drivers/soc/camera/Sm8750Camera.cpp           |   2 +-
+ drivers/soc/camera/SmartSens.h                |  67 ++++++++++-
+ drivers/soc/camera/board-header.py            |  14 ++-
+ .../soc/camera/tests/zhiyu_camera_host.cpp    | 109 ++++++++++++++++++
+ tests/zhiyu/run_zhiyu_tests.py                |   3 +-
+ tools/build-support/utilities.py              |   5 +
+ userland/camera-extension/build.py            |   8 ++
+ userland/camera-extension/tests/isp_host.c    |  10 +-
+ userland/camera/build.py                      |  11 +-
+ 24 files changed, 477 insertions(+), 86 deletions(-)
+ create mode 100644 drivers/soc/camera/Ov13b10Tables.h
+
+diff --git a/README.en.md b/README.en.md
+index 202fe13..b4bdafa 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -30,10 +30,13 @@ Verified on real hardware booting standalone on **Slot A** (`boot_a` hooked with
+ - **Wi-Fi 7, Bluetooth & Quad Audio (Verified)**:
+   - `Sm8750Wifi` fixes Lenovo WCN7860 firmware `WLAN.GNG.1.0-03969.5` via `WMI_RSRC_CFG_FLAGS2_RX_PEER_METADATA_VERSION = V1A`, eliminating TX crash `ExIPC cause=600a`.
+   - `Sm8750Bluetooth` (`brhbtfw20.mbn` + H4 zero timeouts) and `ErhaiAudio` (4×4 Q14 MFC mix + quad `AW88480` speakers).
++- **Dual Cameras, VCM Autofocus & ISP (Verified)**:
++  - `Sm8750Camera` drives rear `OV13B10` (13 MP, CCI0 Master 0 `0x36`, `MCLK3 = 19.2 MHz`, TLMM GPIO 11 reset, CSIPHY5 `560 MHz`, `2104×1560` RAW10 30 fps `GRBG`) + `DW9807` VCM (`0x0c`, separate 2-byte MSB/LSB writes) and front `GC08A8` (8 MP, software I2C GPIO 117/118 `0x31`, `MCLK4 = 19.2 MHz`, CSIPHY1 `336 MHz`, `3264×2448` RAW10 24 MiB SMMU ping-pong `RGGB`) over pure SPMI PMIC rails with ON-only shared CSIPHY rails.
++  - `ErhaiCameraIsp` sets upright landscape orientation (`rear_isp_rotate180 = 0`, `front_isp_rotate180 = 0`), disables OnePlus lens shading (`use_erhai_shading = 0`), and adds highlight-clip desaturation roll-off to keep bright white lights neutral white; live preview and front/rear switching verified on hardware.
+ - **Pending / Remaining Work**:
+   - Wiring `ZhiyuSdhc.h` (microSD) and `PersistMac.h` into kernel boot/storage paths;
+   - Bundling local sensor config in `installer.img` (PR 3 of [docs/ZHIYU-SENSOR-PACK-DESIGN.md](docs/ZHIYU-SENSOR-PACK-DESIGN.md));
+-  - Live re-verification of dual cameras (`GC08A8` / `OV13B10` + `DW9807`) and external 4K/5K USB-C DP output.
++  - Live re-verification of external 4K/5K USB-C DP output.
+ 
+ ## Verification
+ 
+diff --git a/README.md b/README.md
+index 57ed87c..1299d8c 100644
+--- a/README.md
++++ b/README.md
+@@ -33,11 +33,13 @@
+   - `Sm8750Wifi` 修复联想 WCN7860 固件 `WLAN.GNG.1.0-03969.5` 的 `WMI_RSRC_CFG_FLAGS2_RX_PEER_METADATA_VERSION = V1A`（彻底消除关联首个 TX 帧触发 `ExIPC cause=600a` 崩溃），Wi-Fi 7 稳定关联收发；
+   - `Sm8750Bluetooth`（`brhbtfw20.mbn` + H4 0 超时）稳定工作；
+   - `ErhaiAudio` 4×4 Q14 MFC 混音修复 + 四路 `AW88480` 功放，四扬声器音频输出正常。
++- **前后双摄 + VCM 对焦与 ISP（已实机验证）**：
++  - `Sm8750Camera` 完整接入后置 `OV13B10`（13MP，CCI0 Master 0 `0x36`，`MCLK3 = 19.2 MHz`，TLMM GPIO 11 复位，CSIPHY5 `560 MHz`，`2104×1560` RAW10 30 fps，`GRBG`）+ `DW9807` VCM 对焦马达（`0x0c` 独立双字节写入）与前置 `GC08A8`（8MP，软件 I2C GPIO 117/118 `0x31`，`MCLK4 = 19.2 MHz`，CSIPHY1 `336 MHz`，`3264×2448` RAW10 24 MiB SMMU 双缓冲，`RGGB`）；
++  - `ErhaiCameraIsp` 适配 TB378FC 横屏正向输出（`rear_isp_rotate180=0`、`front_isp_rotate180=0`），禁用一加专属镜头阴影表（`use_erhai_shading=0`），并加入高光裁切去饱和滚降消除白光过曝偏紫，前后摄实时预览与热切换均已实机通过。
+ - **待继续接入 / 待真机复核项**：
+   - `ZhiyuSdhc.h`（内置 microSD）与 `PersistMac.h`（内核直读 `persist` MAC）已有单元测试，待接入内核启动路径；
+   - `installer.img` 本地传感器配置打包（[ZHIYU-SENSOR-PACK-DESIGN.md](docs/ZHIYU-SENSOR-PACK-DESIGN.md) PR 3）；
+-  - 前后双摄（`GC08A8` / `OV13B10` + `DW9807`）与 USB-C DP 外接屏 4K/5K 实机复核；
+-  - 磁吸合盖休眠策略（当前默认 `sm8750-policy-lid=0`）。
++  - USB-C DP 外接屏 4K/5K 实机复核与磁吸合盖休眠策略（当前默认 `sm8750-policy-lid=0`）。
+ 
+ ---
+ 
+@@ -53,7 +55,7 @@
+ | **原厂磁吸键盘** | 联想 TB378FC 磁吸 Pogo 键盘与四指触控板（`VID 0x17ef / PID 0x62b2`） | `ZhiyuKeyboard`（`drivers/board/zhiyu/keyboard/`）+ `ErhaiCoverHID`：QUP1 SE2 UART2（`0xa88000`，SPI 355）@ `921600 8N1`，半双工 `tx-en` GPIO 29，供电 GPIO 81 / 霍尔检测 GPIO 31 / 唤醒 GPIO 87，PPP 转义校验 + 64B 旋转 XOR 解扰 + Mac Command/Option 映射 + 原生 MT2 触控板 + 显示唤醒 |
+ | **音频** | 四路 Awinic AW88480 扬声器（`i2c@a94000` GPIO 52/53，`0x35/0x34/0x36/0x37`，4-slot TDM0）+ WCD939x 双麦 | `ErhaiAudio`（`ZhiyuAw88480.cpp` + `Aw88480Tables.h` + 4×4 Q14 MFC `speaker_mix`）：四扬声器随屏幕四向旋转自动重映射左右声道 + WCD939x 双麦录音 + 可选 Hey Siri AOP HAL 插件 |
+ | **传感器** | `sensortek stk_stk6b9x` 环境光 + 加速度计/陀螺仪（ADSP SSC） | `Sm8750Sensors` + `SensorsLoad.c`：从 ESP 读取每机 `EFI/DARWIN/zhiyu-sensors.pack`（`json.lst` + 本机 `persist` 注册表），支持自动亮度与 `sm8750-rotated` 四向自动旋屏 |
+-| **前后双摄 + AF** | 前置 `GC08A8`（8MP，CCI1 `0x31`，CSIPHY1）+ 后置 `OV13B10`（13MP，CCI0 `0x36`，CSIPHY5）+ `DW9807` VCM 对焦（`0x0c`） | `Sm8750Camera`（`Gc08a8.h` / `Ov13b10.h` / `Dw9807Vcm.h`）：纯高通原厂 SPMI PMIC 供电，DW9807 独立双字节 MSB/LSB 写入与静音回位，共享 CSIPHY 电源轨严格 ON-only |
++| **前后双摄 + AF** | 前置 `GC08A8`（8MP，GPIO 117/118 `0x31`，CSIPHY1）+ 后置 `OV13B10`（13MP，CCI0 Master 0 `0x36`，CSIPHY5）+ `DW9807` VCM 对焦（`0x0c`） | `Sm8750Camera`（`Ov13b10Tables.h` / `Gc08a8Regs.h` / `LensMotor.h` + `ErhaiCameraIsp.h`）：纯高通 SPMI PMIC 供电、19.2 MHz XO MCLK、TLMM GPIO 11 复位、24 MiB SMMU 双缓冲、DW9807 独立双字节写入、横屏正向无倒置、高光防偏紫与共享 CSIPHY 电源轨 ON-only |
+ | **内置 microSD** | SM8750 SDHC2（`0x08804000`）+ BayHub BH201 电平转换器 | `ZhiyuSdhc.h`（`drivers/common/ramblock/`）：仅控制 `ldob9`（2.96V）、**严禁触碰后摄 `ldob8`**，GPIO 55 插拔检测，`0x260` bit24 外部反馈时钟（待接入启动路径） |
+ | **电源与护电池** | 11,803 mAh 单芯电池，高通标准 `qcom_battmgr`（原厂充电上限 `9.4 A`） | `ErhaiPower` + `ZhiyuChargeLimit.h`：彻底隔离一加 SC8547A 电荷泵与 CPS8601，支持 80% / 40–60% / 纯旁路供电与重启前停充保护 |
+ | **无线与存储** | WCN7860 Wi-Fi 7 + BT 5.4；256 GB / 512 GB UFS 4.0（17 个原厂保护区） | `Sm8750Wifi`（含联想 WMI `V1A` 修复 + AirDrop / 802.1X）+ `Sm8750AirLink` + `Sm8750Bluetooth`（`brhbtfw20.mbn` + H4）+ `NativeUfs`（WriteBooster + 4 路中断投递线程） |
+diff --git a/boards/zhiyu/board.toml b/boards/zhiyu/board.toml
+index 5be604d..4cb18ae 100644
+--- a/boards/zhiyu/board.toml
++++ b/boards/zhiyu/board.toml
+@@ -650,6 +650,7 @@ rear_link_hz = 560000000
+ rear_lens_address = 0x0c
+ rear_eeprom_address = 0x50
+ rear_rotation_deg = 90
++rear_isp_rotate180 = 0
+ front_address = 0x31
+ front_sda = 117
+ front_scl = 118
+@@ -659,6 +660,8 @@ front_reset_gpio = 7
+ front_phy = 1
+ front_link_hz = 336000000
+ front_rotation_deg = 270
++front_isp_rotate180 = 0
++use_erhai_shading = 0
+ mclk_hz = 19200000
+ lanes = 4
+ # 10 rails in fixed order: rear (DVDD, DOVDD, AVDD), front (DOVDD, DVDD, AVDD), VCM (VAF), shared PHY (ON-only).
+diff --git a/drivers/soc/camera/CameraHw.h b/drivers/soc/camera/CameraHw.h
+index 18bea0b..6c83b68 100644
+--- a/drivers/soc/camera/CameraHw.h
++++ b/drivers/soc/camera/CameraHw.h
+@@ -156,7 +156,8 @@ struct Pin {
+   uint8_t driveMa;    // KDTS default state
+   uint8_t pull;       // KDTS default state (SM8750 TLMM: 0 bias-disable, 3 bias-pull-up)
+ };
+-// Sensor bus and clock pads from the generated board header (sm8750.dtsi cci0_1_default, qup_i2c9_data_clk, cam1/4_default).
++// Sensor bus and clock pads from the generated board header.
++constexpr bool kHasRearResetGpio = (ERHAI_CAMERA_REAR_RESET_PPID == 0u) && (ERHAI_CAMERA_REAR_RESET_GPIO != 0u);
+ constexpr Pin kPins[] = {
+  {"cci-sda", ERHAI_CAMERA_REAR_SDA, PinRole::i2cSda, 1, 2, 3},
+  {"cci-scl", ERHAI_CAMERA_REAR_SCL, PinRole::i2cScl, 1, 2, 3},
+@@ -165,9 +166,17 @@ constexpr Pin kPins[] = {
+  {"front-scl", ERHAI_CAMERA_FRONT_SCL, PinRole::i2cScl, 1, 2, 3},
+  {"front-mclk", ERHAI_CAMERA_FRONT_MCLK_GPIO, PinRole::mclk, 1, 2, 0},
+  {"front-reset", ERHAI_CAMERA_FRONT_RESET_GPIO, PinRole::reset, 0, 2, 0},
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++ {"rear-reset", ERHAI_CAMERA_REAR_RESET_GPIO, PinRole::reset, 0, 2, 0},
++#endif
+ };
+ constexpr unsigned kPinCount = sizeof kPins / sizeof kPins[0];
+-enum : unsigned { kPinCciSda, kPinCciScl, kPinRearMclk, kPinFrontSda, kPinFrontScl, kPinFrontMclk, kPinFrontReset };
++enum : unsigned {
++ kPinCciSda, kPinCciScl, kPinRearMclk, kPinFrontSda, kPinFrontScl, kPinFrontMclk, kPinFrontReset,
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++ kPinRearReset,
++#endif
++};
+ constexpr uint32_t drvField(unsigned ma) { return uint32_t(ma / 2 - 1) << kTlmmDrvShift; }
+ constexpr unsigned drvMa(uint32_t cfg) { return (((cfg & kTlmmDrvMask) >> kTlmmDrvShift) + 1) * 2; }
+ constexpr unsigned pinFunction(uint32_t cfg) { return (cfg & kTlmmFuncMask) >> kTlmmFuncShift; }
+@@ -201,7 +210,8 @@ constexpr uint32_t kVrmVoltage = 0, kVrmEnable = 4, kVrmMode = 8, kVrmModeHpm =
+ // the XO (19.2 MHz: the RCG's reset source, no PLL) and so takes the timing set Linux has for a 19.2 MHz CCI clock (the msm8916/
+ // msm8974 parts' "fast" set: 400 kHz) or its "standard" set (100 kHz).
+ constexpr uint32_t kCciHwVersion = 0x000, kCciResetCmd = 0x004, kCciQueueStart = 0x008, kCciHaltReq = 0x034;
+-constexpr uint32_t kCciResetAll = 0x0f73f3f7, kCciResetM1 = 0x0003f001;
++constexpr uint32_t kCciResetAll = 0x0f73f3f7, kCciResetM0 = 0x000003f1, kCciResetM1 = 0x0003f001;
++constexpr uint32_t cciResetMaster(unsigned m) { return m ? kCciResetM1 : kCciResetM0; }
+ constexpr uint32_t cciSclCtl(unsigned m) { return 0x100u + 0x100u * m; }
+ constexpr uint32_t cciSdaCtl0(unsigned m) { return 0x104u + 0x100u * m; }
+ constexpr uint32_t cciSdaCtl1(unsigned m) { return 0x108u + 0x100u * m; }
+@@ -234,15 +244,16 @@ struct CciTiming {
+ };
+ constexpr CciTiming kCciXo100k = {78, 114, 28, 28, 10, 77, 118, 0, 6, 1};   // 19.2 MHz CCI clock, 100 kHz
+ constexpr CciTiming kCciXo400k = {20, 28, 21, 21, 13, 18, 32, 0, 6, 3};     // 19.2 MHz CCI clock, 400 kHz
+-constexpr unsigned kCciMaster = 1;
++constexpr unsigned kCciMaster = ERHAI_CAMERA_REAR_CCI_MASTER;
+ 
+ // ------------------------------------------------------------------------------------------------------------------ sensors
+-// SmartSens identities; board routing is generated.
++// Board sensor identities and routing from the generated board header.
+ enum class Sensor : uint8_t { rear, front };
+ struct SensorFacts {
+   const char *name, *part;
+   uint8_t address;
+-  uint16_t idReg, idValue;
++  uint16_t idReg;
++  uint32_t idValue;
+   unsigned idTries, idRetryMs;
+   unsigned mclk;                 // MCLK index in cambistmclkcc
+   uint32_t mclkHz;               // what the sensor's driver programs
+@@ -250,11 +261,15 @@ struct SensorFacts {
+   uint32_t linkHz;
+ };
+ constexpr SensorFacts kSensors[2] = {
+- {"rear", "SC1300CS", ERHAI_CAMERA_REAR_ADDRESS, 0x3107, 0xc658, 1, 0, ERHAI_CAMERA_REAR_MCLK, ERHAI_CAMERA_MCLK_HZ, ERHAI_CAMERA_REAR_PHY, ERHAI_CAMERA_LANES, ERHAI_CAMERA_REAR_LINK_HZ},
+- {"front", "SC820CS", ERHAI_CAMERA_FRONT_ADDRESS, 0x3107, 0xd154, 1, 0, ERHAI_CAMERA_FRONT_MCLK, ERHAI_CAMERA_MCLK_HZ, ERHAI_CAMERA_FRONT_PHY, ERHAI_CAMERA_LANES, ERHAI_CAMERA_FRONT_LINK_HZ},
++ {"rear", ERHAI_CAMERA_REAR_SENSOR, ERHAI_CAMERA_REAR_ADDRESS, erhaicamera::chipIdReg(erhaicamera::Sensor::rear),
++  erhaicamera::chipId(erhaicamera::Sensor::rear), 1, 0, ERHAI_CAMERA_REAR_MCLK, ERHAI_CAMERA_MCLK_HZ, ERHAI_CAMERA_REAR_PHY,
++  ERHAI_CAMERA_LANES, ERHAI_CAMERA_REAR_LINK_HZ},
++ {"front", ERHAI_CAMERA_FRONT_SENSOR, ERHAI_CAMERA_FRONT_ADDRESS, erhaicamera::chipIdReg(erhaicamera::Sensor::front),
++  erhaicamera::chipId(erhaicamera::Sensor::front), 1, 0, ERHAI_CAMERA_FRONT_MCLK, ERHAI_CAMERA_MCLK_HZ, ERHAI_CAMERA_FRONT_PHY,
++  ERHAI_CAMERA_LANES, ERHAI_CAMERA_FRONT_LINK_HZ},
+ };
+ constexpr erhaicamera::BoardSensor kSensorBoards[] = {
+- {ERHAI_CAMERA_REAR_ADDRESS,ERHAI_CAMERA_REAR_MCLK,ERHAI_CAMERA_MCLK_HZ,ERHAI_CAMERA_REAR_PHY,ERHAI_CAMERA_REAR_LINK_HZ,ERHAI_CAMERA_LANES,ERHAI_CAMERA_REAR_SDA,ERHAI_CAMERA_REAR_SCL,0,ERHAI_CAMERA_REAR_RESET_PPID},
++ {ERHAI_CAMERA_REAR_ADDRESS,ERHAI_CAMERA_REAR_MCLK,ERHAI_CAMERA_MCLK_HZ,ERHAI_CAMERA_REAR_PHY,ERHAI_CAMERA_REAR_LINK_HZ,ERHAI_CAMERA_LANES,ERHAI_CAMERA_REAR_SDA,ERHAI_CAMERA_REAR_SCL,ERHAI_CAMERA_REAR_RESET_GPIO,ERHAI_CAMERA_REAR_RESET_PPID},
+  {ERHAI_CAMERA_FRONT_ADDRESS,ERHAI_CAMERA_FRONT_MCLK,ERHAI_CAMERA_MCLK_HZ,ERHAI_CAMERA_FRONT_PHY,ERHAI_CAMERA_FRONT_LINK_HZ,ERHAI_CAMERA_LANES,ERHAI_CAMERA_FRONT_SDA,ERHAI_CAMERA_FRONT_SCL,ERHAI_CAMERA_FRONT_RESET_GPIO,0},
+ };
+ // Legacy diagnostic timing constants; sensor timing is in SmartSens.h.
+@@ -412,8 +427,12 @@ struct ExposureFacts {
+   uint8_t gBytes;
+   uint32_t gMin, gMax, gDefault, gUnit;   // gUnit: the code of 1x
+ };
+-constexpr ExposureFacts kRearExposure = {0x3e00, 3, 4, 5, 1000, 0x3e09, 1, 1024, 16384, 1024, 1024};
+-constexpr ExposureFacts kFrontExposure = {0x3e00, 3, 2, 4, 1000, 0x3e08, 1, 1024, 16384, 1024, 1024};
++constexpr ExposureFacts kRearExposure = ERHAI_CAMERA_REAR_IS_OV13B10
++    ? ExposureFacts{0x3500, 3, 4, 8, 1000, 0x3508, 2, 1024, 15872, 1024, 1024}
++    : ExposureFacts{0x3e00, 3, 4, 5, 1000, 0x3e09, 1, 1024, 16384, 1024, 1024};
++constexpr ExposureFacts kFrontExposure = ERHAI_CAMERA_FRONT_IS_GC08A8
++    ? ExposureFacts{0x0202, 2, 4, 16, 1000, 0x0204, 2, 1024, 16384, 1024, 1024}
++    : ExposureFacts{0x3e00, 3, 2, 4, 1000, 0x3e08, 1, 1024, 16384, 1024, 1024};
+ constexpr unsigned kRawBlack = 64;      // SmartSens RAW10 fixed black level
+ constexpr unsigned kRawSaturated = 1000;
+ 
+diff --git a/drivers/soc/camera/CameraLease.h b/drivers/soc/camera/CameraLease.h
+index 9bfaf56..d1ee76e 100644
+--- a/drivers/soc/camera/CameraLease.h
++++ b/drivers/soc/camera/CameraLease.h
+@@ -32,10 +32,20 @@ namespace sm8750camera {
+ // 0x3221 = 0, even window start). The Linux reference drivers declare RGGB from Android
+ // bus captures without a colour target, which swaps red and blue in the software ISP.
+ constexpr uint32_t kSensorBayer = kSm8750CameraBGGR;
++inline uint32_t sensorBayer(uint32_t sensor) {
++#ifdef ERHAI_CAMERA_REAR_IS_OV13B10
++    if (sensor == kSm8750CameraRear && ERHAI_CAMERA_REAR_IS_OV13B10) return kSm8750CameraGRBG;
++#endif
++#ifdef ERHAI_CAMERA_FRONT_IS_GC08A8
++    if (sensor == kSm8750CameraFront && ERHAI_CAMERA_FRONT_IS_GC08A8) return kSm8750CameraRGGB;
++#endif
++    (void)sensor;
++    return kSensorBayer;
++}
+ inline bool validAntiBandingHz(uint32_t hz) { return hz == 0u || hz == 50u || hz == 60u; }
+ inline Sm8750CameraLiveFrame describeLiveFrame(uint32_t sensor, uint32_t slot, uint32_t width, uint32_t height,
+     uint32_t bytes, uint32_t exposure, uint32_t gain, uint64_t sequence, uint64_t sof, uint64_t drops) {
+-    return {kSm8750CameraLiveVersion,sensor,slot,width,height,bytes/height,kSensorBayer,64,
++    return {kSm8750CameraLiveVersion,sensor,slot,width,height,bytes/height,sensorBayer(sensor),64,
+             exposure,gain,1024,bytes,sequence,sof,drops};
+ }
+ }
+diff --git a/drivers/soc/camera/CameraPower.h b/drivers/soc/camera/CameraPower.h
+index a3a5b1d..abff3ad 100644
+--- a/drivers/soc/camera/CameraPower.h
++++ b/drivers/soc/camera/CameraPower.h
+@@ -78,7 +78,7 @@ struct SensorResult {
+   Sensor which = Sensor::rear;
+   const char *bus = "";
+   uint32_t mclkHz = 0;
+-  uint16_t id = 0;
++  uint32_t id = 0;
+   unsigned tries = 0;
+   int failedStep = 0;
+   Failure failure = Failure::none;
+@@ -136,7 +136,8 @@ class Session {
+     r_.which = which;
+     rear_ = which == Sensor::rear;
+     f_ = &kSensors[rear_ ? 0 : 1];
+-    r_.bus = rear_ ? (opt.rearCci ? "CCI0 master 1" : "software I2C gpio115/116") : "software I2C gpio4/5";
++    r_.bus = rear_ ? (opt.rearCci ? (kCciMaster ? "CCI0 master 1" : "CCI0 master 0") : "software I2C rear")
++                   : "software I2C front";
+     found_ = s;
+     bringUp(loader, pmic, so, s);
+     return r_.idOk;
+@@ -149,10 +150,16 @@ class Session {
+   void assertReset()
+   {
+     if (rear_) {
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++      if (u_.pin[kPinRearReset]) {
++        if (pinLevel(kPinRearReset, false, "rear reset asserted") && sensorConstructed_) device().resetAsserted();
++      }
++#else
+       if (sensorConstructed_) {
+         if (ops.rearReset(false)) device().resetAsserted();
+         else ++r_.offWarnings;
+       }
++#endif
+     } else if (u_.pin[kPinFrontReset]) {
+       if (pinLevel(kPinFrontReset, false, "reset asserted") && sensorConstructed_) device().resetAsserted();
+     }
+@@ -188,7 +195,7 @@ class Session {
+ 
+   bool configureSensor(bool bin) { return sensorConstructed_ && device().configure(bin); }
+   bool controlSensor(unsigned exposure, unsigned gain) {
+-    if (rear_) exposure &= ~1u;
++    if (rear_ && !ERHAI_CAMERA_REAR_IS_OV13B10) exposure &= ~1u;
+     return sensorConstructed_ && device().controls(exposure, gain);
+   }
+   // The rear lens (0..kLensMax). Its failure is the lens's alone: neither the session nor its result shows it.
+@@ -206,7 +213,7 @@ class Session {
+                            kCcCci0Rcg + kRcgN, kCcCci0Rcg + kRcgD};
+     for (uint64_t o : cc)
+       if (pa == kCamCc + o) return true;
+-    const unsigned mclks[2] = {1, 4};
++    const unsigned mclks[2] = {ERHAI_CAMERA_REAR_MCLK, ERHAI_CAMERA_FRONT_MCLK};
+     const uint32_t rcgRegs[5] = {0, kRcgCfg, kRcgM, kRcgN, kRcgD};
+     for (unsigned n : mclks) {
+       for (uint32_t o : rcgRegs)
+@@ -464,13 +471,20 @@ class Session {
+     u_.mclkWords[1] = ops.rd(rcg + kRcgM);
+     u_.mclkWords[2] = ops.rd(rcg + kRcgN);
+     u_.mclkWords[3] = ops.rd(rcg + kRcgD);
+-    if (!pllOn()) return fail(step, Failure::pll);
+-    // 24 MHz = 960 MHz / 10 x 1/4: source 3, half divider 19, dual-edge M/N with M 1, N 4 (N reg ~(N - M), D reg ~clamp(N, M, 2 (N - M))).
+-    const uint32_t m = 1, nn = 4, mask = 0xff, nReg = ~(nn - m) & mask, dReg = ~nn & mask;
+-    u_.mclkRcg = true;
+-    if (!rcgSet(rcg, 19u | 3u << 8 | 2u << 12, true, m, nReg, dReg, "MCLK RCG CFG: PLL0 / 10, M/N 1/4 (24 MHz)"))
+-      return fail(step, Failure::rcg);
+-    r_.mclkHz = 24000000;
++    if (f_->mclkHz == kXoHz) {
++      u_.mclkRcg = true;
++      if (!rcgSet(rcg, kRcgCfgXo, false, 0, 0, 0, "MCLK RCG CFG: XO / 1 (19.2 MHz)"))
++        return fail(step, Failure::rcg);
++      r_.mclkHz = uint32_t(kXoHz);
++    } else {
++      if (!pllOn()) return fail(step, Failure::pll);
++      // 24 MHz = 960 MHz / 10 x 1/4: source 3, half divider 19, dual-edge M/N with M 1, N 4 (N reg ~(N - M), D reg ~clamp(N, M, 2 (N - M))).
++      const uint32_t m = 1, nn = 4, mask = 0xff, nReg = ~(nn - m) & mask, dReg = ~nn & mask;
++      u_.mclkRcg = true;
++      if (!rcgSet(rcg, 19u | 3u << 8 | 2u << 12, true, m, nReg, dReg, "MCLK RCG CFG: PLL0 / 10, M/N 1/4 (24 MHz)"))
++        return fail(step, Failure::rcg);
++      r_.mclkHz = 24000000;
++    }
+     u_.mclkBranch = true;
+     if (!branchOn(kMclkCc + mclkBranch(n), "MCLK branch on")) {
+       mclkReport(n, "its branch did not run");
+@@ -702,7 +716,7 @@ class Session {
+     ops.step(kStepController, viaCci() ? "the bus: CCI0's pins, the controller" : "the bus: software I2C pins (GPIO, released)");
+     if (!busUp(kStepController) || stopHere(kStepController)) return false;
+     if (!device().identify()) {
+-      if (viaCci()) busNote("sensor", 0x3107, r_.cci);
++      if (viaCci()) busNote("sensor", f_->idReg, r_.cci);
+       return fail(kStepId, r_.id && r_.id != f_->idValue ? Failure::idMismatch : Failure::idRead);
+     }
+     r_.idOk = true;
+@@ -723,6 +737,9 @@ class Session {
+     busDown();
+     pinRestore(rear_ ? kPinRearMclk : kPinFrontMclk);
+     if (!rear_) pinRestore(kPinFrontReset);
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++    if (rear_) pinRestore(kPinRearReset);
++#endif
+     gccBranchOff(2, kGccMclkAhb, "GCC MCLK controller AHB off (as found)");
+     gccBranchOff(1, kGccCameraXo, "GCC camera XO off (as found)");
+     gccBranchOff(0, kGccCameraAhb, "GCC camera AHB off (as found)");
+@@ -762,8 +779,18 @@ class Session {
+     }
+     bool reset(const erhaicamera::BoardSensor &, bool high) {
+       auto &s=*session;
+-      const bool ok = s.rear_ ? s.ops.rearReset(high) : !s.u_.pin[kPinFrontReset] ?
+-          s.pinOut(kPinFrontReset, high, "front reset") : s.pinLevel(kPinFrontReset, high, "front reset");
++      bool ok = false;
++      if (s.rear_) {
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++        ok = !s.u_.pin[kPinRearReset] ? s.pinOut(kPinRearReset, high, "rear reset")
++                                      : s.pinLevel(kPinRearReset, high, "rear reset");
++#else
++        ok = s.ops.rearReset(high);
++#endif
++      } else {
++        ok = !s.u_.pin[kPinFrontReset] ? s.pinOut(kPinFrontReset, high, "front reset")
++                                       : s.pinLevel(kPinFrontReset, high, "front reset");
++      }
+       return ok && (!high || !s.stopHere(kStepReset));
+     }
+     bool mclk(unsigned, unsigned, bool on) {
+@@ -778,7 +805,7 @@ class Session {
+       else { const uint8_t a[]={uint8_t(reg>>8),uint8_t(reg)};
+         ok=(s.r_.i2c=s.bit_.writeRead(address,a,2,data,bytes))==I2c::ok; }
+       value=0; for (unsigned i=0;i<bytes;++i) value=(value<<8)|data[i];
+-      s.r_.id=uint16_t(value); ++s.r_.tries; return ok;
++      s.r_.id=value; ++s.r_.tries; return ok;
+     }
+     bool write(unsigned, unsigned reg, unsigned bytes, unsigned value) { return session->sensorWrite(reg,bytes,value); }
+   } adapter_{this};
+diff --git a/drivers/soc/camera/CameraSmmuWindow.h b/drivers/soc/camera/CameraSmmuWindow.h
+index 7b89eb4..4953eb8 100644
+--- a/drivers/soc/camera/CameraSmmuWindow.h
++++ b/drivers/soc/camera/CameraSmmuWindow.h
+@@ -14,8 +14,9 @@ namespace sm8750camera {
+ constexpr uint32_t kIovaWindowBase = 0x20000000;   // 512 MiB: inside the first 1 GiB of a 32-bit input space (WifiHw.h's value)
+ constexpr uint32_t kIovaBlockBytes = 2u << 20;
+ constexpr uint32_t kIovaPageBytes = 4096u;
+-// The largest arena of a mode, the rear sensor's 4160x3120 RAW10 frame and its guard (CameraStream.h checks every mode against it).
+-constexpr uint32_t kMaxCameraArenaBytes = 16u << 20;
++// The largest arena of a mode: 24 MiB when a full-resolution 8MP live front sensor (GC08A8 3264x2448) uses
++// two ping-pong buffers + guards (22 MiB aligned to 2 MiB), else 16 MiB for SmartSens 4160x3120 single-frame / 2104x1560 pair.
++constexpr uint32_t kMaxCameraArenaBytes = ERHAI_CAMERA_FRONT_IS_GC08A8 ? (24u << 20) : (16u << 20);
+ namespace iova {
+ 
+ // ---- the apps SMMU's registers (ARM IHI 0062: global space, then a page per context bank) ----
+diff --git a/drivers/soc/camera/CameraStream.h b/drivers/soc/camera/CameraStream.h
+index ea5079a..775b6bd 100644
+--- a/drivers/soc/camera/CameraStream.h
++++ b/drivers/soc/camera/CameraStream.h
+@@ -275,25 +275,10 @@ constexpr bool frameLayout(uint32_t width, uint32_t height, FrameLayout &layout)
+   return true;
+ }
+ 
+-constexpr bool largestModeFillsArena()
+-{
+-  bool filled = false;
+-  for (const CameraTableMode &m : kCameraTableModes) {
+-    FrameLayout f;
+-    if (!frameLayout(m.width, m.height, f)) return false;
+-    filled = filled || f.arena == kMaxCameraArenaBytes;
+-  }
+-  return filled;
+-}
+-static_assert(largestModeFillsArena(), "kMaxCameraArenaBytes is not the largest camera mode's arena");
+-
+-// Two live targets in one window, each a frame and a guard: A at 0, its guard up to `second` (4 KiB aligned), B at `second`, its
+-// guard up to `arena` (2 MiB aligned). The same 256 KiB guard minimum as frameLayout; a pair takes no more than the largest frame,
+-// so a full readout has one target.
+ struct PairLayout {
+   uint32_t payload = 0, second = 0, arena = 0;
+ };
+-inline bool pairLayout(uint32_t width, uint32_t height, PairLayout &p)
++constexpr bool pairLayout(uint32_t width, uint32_t height, PairLayout &p)
+ {
+   p = {};
+   FrameLayout f;
+@@ -306,6 +291,22 @@ inline bool pairLayout(uint32_t width, uint32_t height, PairLayout &p)
+   return true;
+ }
+ 
++constexpr bool largestModeFillsArena()
++{
++  bool filled = false;
++  for (const CameraTableMode &m : kCameraTableModes) {
++    FrameLayout f;
++    if (!frameLayout(m.width, m.height, f)) return false;
++    filled = filled || f.arena == kMaxCameraArenaBytes;
++  }
++  if (ERHAI_CAMERA_FRONT_IS_GC08A8) {
++    PairLayout p;
++    return pairLayout(3264u, 2448u, p) && p.arena <= kMaxCameraArenaBytes;
++  }
++  return filled;
++}
++static_assert(largestModeFillsArena(), "kMaxCameraArenaBytes is not sized for the board's camera modes");
++
+ // One frame's statistics: RAW10 MIPI-packed (4 pixels in 5 bytes: the 8 high bits of each, then a byte of their 2 low bits, pixel 0
+ // in bits 1:0); the line stride is the packed line rounded up to 16 bytes when the written extent says so (frame mode's padding is
+ // what the first dump settles), else the packed line.
+@@ -505,7 +506,9 @@ class Stream {
+       r_.cleanOff = true;
+       return r_;
+     }
+-    mode_ = tableMode(rear_ ? "sc1300cs" : "sc820cs", r_.width, r_.height);
++    const char *sensorKey = rear_ ? (ERHAI_CAMERA_REAR_IS_OV13B10 ? "ov13b10" : "sc1300cs")
++                                  : (ERHAI_CAMERA_FRONT_IS_GC08A8 ? "gc08a8" : "sc820cs");
++    mode_ = tableMode(sensorKey, r_.width, r_.height);
+     if (!mode_) {
+       fail(kStepL3Sensor2, StreamFailure::table, "the mode's parameters are missing");
+       r_.cleanOff = true;
+@@ -623,7 +626,7 @@ class Stream {
+     const unsigned sensor = rear_ ? 1 : 2;
+     switch (step) {
+     case kStepL3Sensor:
+-      ops.note("checkpoint step=%d sensor=%u id=%04x mclk-hz=%u", step, sensor, s.result().id, s.result().mclkHz);
++      ops.note("checkpoint step=%d sensor=%u id=%06x mclk-hz=%u", step, sensor, s.result().id, s.result().mclkHz);
+       break;
+     case kStepL3Bus:
+     case kStepL3Axi:
+@@ -1186,7 +1189,7 @@ class Stream {
+             if (frameUs64 >= 15000 && frameUs64 <= 60000) {
+               const uint32_t frameUs = uint32_t(frameUs64);
+               liveBand = aeBandLines(vts, frameUs, opt.antiBandingHz);
+-              if (rear_ && (liveBand & 1u)) liveBand = (liveBand + 1u) & ~1u;
++              if (rear_ && !ERHAI_CAMERA_REAR_IS_OV13B10 && (liveBand & 1u)) liveBand = (liveBand + 1u) & ~1u;
+               bandStage = wantStage;
+               ops.note("abi2 live anti-banding stage=%u %uHz span=%llu frameUs=%u band=%u",
+                        bandStage, opt.antiBandingHz, (unsigned long long)spanFrames, frameUs, liveBand);
+@@ -1363,11 +1366,11 @@ class Stream {
+   uint32_t eMax() const
+   {
+     const uint32_t cap = mode_ ? (rear_ ? mode_->b : mode_->c) - xf().eMargin : xf().eDefault;
+-    return rear_ ? cap & ~1u : cap;
++    return (rear_ && !ERHAI_CAMERA_REAR_IS_OV13B10) ? cap & ~1u : cap;
+   }
+   bool aeApply(uint32_t e, uint32_t g)
+   {
+-    if (rear_) e &= ~1u;
++    if (rear_ && !ERHAI_CAMERA_REAR_IS_OV13B10) e &= ~1u;
+     if (!s.controlSensor(e, g)) return false;
+     r_.aeWrites += 2;
+     r_.exposure = e;
+diff --git a/drivers/soc/camera/CameraSurvey.h b/drivers/soc/camera/CameraSurvey.h
+index d379aa8..df66297 100644
+--- a/drivers/soc/camera/CameraSurvey.h
++++ b/drivers/soc/camera/CameraSurvey.h
+@@ -474,6 +474,9 @@ inline const char *sensorRefusal(const Survey &s, Sensor which, const BusChoice
+                                                                                        : "the MCLK controller was not read (its GCC AHB is off)";
+   if (branchEnabled(s.mclk.branch[f.mclk]) || branchRunning(s.mclk.branch[f.mclk])) return "its MCLK branch is already on";
+   if (!rear && pinDrivenHigh(s.pins[kPinFrontReset].cfg, s.pins[kPinFrontReset].io)) return "sensor reset already released";
++#if ERHAI_CAMERA_REAR_RESET_PPID == 0u && ERHAI_CAMERA_REAR_RESET_GPIO != 0u
++  if (rear && pinDrivenHigh(s.pins[kPinRearReset].cfg, s.pins[kPinRearReset].io)) return "sensor reset already released";
++#endif
+   const unsigned first = rear ? kRailRearVddd : kRailFrontVddio, count = 3;
+   for (unsigned i = first; i < first + count; ++i)
+     if (const char *why = railRefusal(s, i, bus.blind)) return why;
+diff --git a/drivers/soc/camera/CameraTables.h b/drivers/soc/camera/CameraTables.h
+index 9d59647..94347a4 100644
+--- a/drivers/soc/camera/CameraTables.h
++++ b/drivers/soc/camera/CameraTables.h
+@@ -11,6 +11,9 @@ static constexpr CameraTableMode kCameraTableModes[] = {
+  {"sc1300cs","4160x3120",4160,3120,1250,3200,1000,5},
+  {"sc820cs","1632x1224",1632,1224,1760,2500,2500,4},
+  {"sc820cs","3264x2448",3264,2448,1760,2500,2500,4},
++ {"ov13b10","2104x1560",2104,1560,1176,3196,1000,8},
++ {"ov13b10","4208x3120",4208,3120,1176,3196,1000,8},
++ {"gc08a8","3264x2448",3264,2448,1826,2548,2548,16},
+ };
+ struct CsiphyLaneReg {
+   uint16_t offset;
+diff --git a/drivers/soc/camera/CciMaster.h b/drivers/soc/camera/CciMaster.h
+index e9bbe3d..12b6e42 100644
+--- a/drivers/soc/camera/CciMaster.h
++++ b/drivers/soc/camera/CciMaster.h
+@@ -167,10 +167,10 @@ class CciMaster {
+   {
+     ++resets;
+     const unsigned m = kCciMaster;
+-    io_.wr(io_.ctx, kCciHaltReq, 1u << m, "CCI HALT_REQ: master 1");
++    io_.wr(io_.ctx, kCciHaltReq, 1u << m, "CCI HALT_REQ: master");
+     waitBits(cciHaltAck(m));
+     clearIrq(lastStatus);
+-    io_.wr(io_.ctx, kCciResetCmd, kCciResetM1, "CCI RESET_CMD: master 1");
++    io_.wr(io_.ctx, kCciResetCmd, cciResetMaster(m), "CCI RESET_CMD: master");
+     waitBits(kCciRstDone);
+     clearIrq(lastStatus);
+   }
+diff --git a/drivers/soc/camera/ErhaiCameraIsp.h b/drivers/soc/camera/ErhaiCameraIsp.h
+index 5941e8f..990934e 100644
+--- a/drivers/soc/camera/ErhaiCameraIsp.h
++++ b/drivers/soc/camera/ErhaiCameraIsp.h
+@@ -181,19 +181,34 @@ typedef struct {
+ _Static_assert(kSm8750CameraRear == 1 && kSm8750CameraFront == 2, "sensor table index order");
+ #endif
+ 
+-// Per-sensor parameters outside Sm8750CameraLiveFrame. Both camera@36 (SC1300CS rear) and
+-// camera@10 (SC820CS front) specify rotation = <180> in sm8750-erhai.dts with native unflipped
+-// readout in SmartSens.h.
++// Per-sensor parameters outside Sm8750CameraLiveFrame. Boards whose sensors are mounted upright
++// in landscape orientation (e.g. Lenovo TB378FC OV13B10 + GC08A8) set ERHAI_ISP_*_ROTATE180=0.
++#ifndef ERHAI_ISP_REAR_ROTATE180
++#define ERHAI_ISP_REAR_ROTATE180 1
++#endif
++#ifndef ERHAI_ISP_FRONT_ROTATE180
++#define ERHAI_ISP_FRONT_ROTATE180 1
++#endif
++#ifndef ERHAI_ISP_USE_ERHAI_SHADING
++#define ERHAI_ISP_USE_ERHAI_SHADING 1
++#endif
+ static inline const ErhaiIspSensorParams *erhaiIspSensorParams(uint32_t sensor)
+ {
+   // SmartSens.h: a frame of 1/30 s is 3200 lines (rear) or 2500 (front), and the rear's binned readout is 2104 columns wide
+   // where half of the full-size mode is 2080.
+   static const ErhaiIspSensorParams kParams[3] = {
+       {0, {0, 0, 0, 0, 0, 0, 0, 0, 0}, {NULL, NULL, NULL, 0u, 0.0f, 0.0f}},
+-      {1, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraRear (1) */
++#if ERHAI_ISP_USE_ERHAI_SHADING
++      {ERHAI_ISP_REAR_ROTATE180, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraRear (1) */
+        {kErhaiShadingRear, NULL, kErhaiShadingRearLux, 8u, 1e9f / 30.0f / 3200.0f, 12.0f / 2104.0f}},
+-      {1, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */
++      {ERHAI_ISP_FRONT_ROTATE180, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */
+        {kErhaiShadingFront, kErhaiShadingFrontWarm, kErhaiShadingFrontLux, 4u, 1e9f / 30.0f / 2500.0f, 0.0f}},
++#else
++      {ERHAI_ISP_REAR_ROTATE180, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraRear (1) */
++       {NULL, NULL, NULL, 0u, 1e9f / 30.0f / 3196.0f, 0.0f}},
++      {ERHAI_ISP_FRONT_ROTATE180, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */
++       {NULL, NULL, NULL, 0u, 1e9f / 30.0f / 2548.0f, 0.0f}},
++#endif
+   };
+   if (sensor != kSm8750CameraRear && sensor != kSm8750CameraFront) return NULL;
+   return &kParams[sensor];
+@@ -337,6 +352,7 @@ static inline int erhaiIspShadingPrepare(const ErhaiIspShadingTable *t, int rota
+                                          float sensorGain, uint32_t exposure, const ErhaiIspAwbState *awb,
+                                          ErhaiIspShading *s)
+ {
++  if (!t || !t->gains || !t->lux || !t->luxCount) return 0;
+   const float strength =
+       erhaiIspShadingStrength(t, awb->initialized ? sensorGain * awb->missing : sensorGain, exposure);
+   if (!(strength > 0.0f)) return 0;
+@@ -673,10 +689,12 @@ static inline void erhaiIspSampleRgb(const uint16_t *lin, uint32_t srcW, uint32_
+   *outB = erhaiIspClampU32(bv, 0u, 1023u);
+ }
+ 
+-// Apply AWB scaling, highlight pre-clamp (prevents magenta clipping under high R/B gains),
+-// row-normalized 3x3 linear CCM, and tone/OETF LUT lookup.
++// Apply AWB scaling, highlight clip desaturation (prevents magenta/purple highlights when G hits
++// sensor saturation while AWB-amplified R/B continue rising), row-normalized 3x3 linear CCM,
++// and tone/OETF LUT lookup.
+ static inline void erhaiIspShadePixelCcm(uint32_t lr, uint32_t lg, uint32_t lb,
+                                          uint32_t mulR, uint32_t mulG, uint32_t mulB,
++                                         int32_t whiteCap,
+                                          const ErhaiIspCcm *ccm, const uint8_t *lut,
+                                          uint8_t *r8, uint8_t *g8, uint8_t *b8)
+ {
+@@ -687,6 +705,18 @@ static inline void erhaiIspShadePixelCcm(uint32_t lr, uint32_t lg, uint32_t lb,
+   if (ag > 4095) ag = 4095;
+   if (ab > 4095) ab = 4095;
+ 
++  if (whiteCap > 16) {
++    const int32_t soft = (whiteCap * 7) >> 3;
++    if (ag > soft) {
++      const int32_t peak = (ar > ag ? (ar > ab ? ar : ab) : (ag > ab ? ag : ab));
++      const int32_t span = whiteCap - soft;
++      const int32_t t = (span > 0 && ag < whiteCap) ? (((ag - soft) << 8) / span) : 256;
++      ar += ((peak - ar) * t) >> 8;
++      ag += ((peak - ag) * t) >> 8;
++      ab += ((peak - ab) * t) >> 8;
++    }
++  }
++
+   const int32_t cr = erhaiIspClampI32((ccm->rr * ar + ccm->rg * ag + ccm->rb * ab + 128) >> 8, 0, 4095);
+   const int32_t cg = erhaiIspClampI32((ccm->gr * ar + ccm->gg * ag + ccm->gb * ab + 128) >> 8, 0, 4095);
+   const int32_t cb = erhaiIspClampI32((ccm->br * ar + ccm->bg * ag + ccm->bb * ab + 128) >> 8, 0, 4095);
+@@ -701,7 +731,8 @@ static inline void erhaiIspShadePixel(uint32_t lr, uint32_t lg, uint32_t lb,
+                                       uint8_t *r8, uint8_t *g8, uint8_t *b8)
+ {
+   const ErhaiIspCcm ccm = erhaiIspBuildCcm(0u);
+-  erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, &ccm, lut, r8, g8, b8);
++  const int32_t whiteCap = erhaiIspClampI32((int32_t)(((uint64_t)959u * mulG) >> 10), 1, 4095);
++  erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, whiteCap, &ccm, lut, r8, g8, b8);
+ }
+ 
+ typedef struct {
+@@ -723,6 +754,7 @@ typedef struct {
+   uint32_t mulR; // Q10 -> maps linear [0..full*headroom] to LUT [0..4095]
+   uint32_t mulG;
+   uint32_t mulB;
++  int32_t whiteCap; // G saturation ceiling after mulG; highlights above this roll smoothly to neutral white
+   ErhaiIspCcm ccm;
+   uint32_t strips;
+   int is420v;
+@@ -738,6 +770,7 @@ static inline void erhaiIspRenderBlocks(const ErhaiIspRenderJob *job, uint32_t b
+   const uint32_t maxSy = job->srcH - 1u - minS;
+   const uint8_t *lut = job->lut;
+   const uint32_t mulR = job->mulR, mulG = job->mulG, mulB = job->mulB;
++  const int32_t whiteCap = job->whiteCap;
+   const ErhaiIspCcm ccm = job->ccm;
+   const int useBilinear = job->useBilinear;
+   const uint64_t stepX = ((uint64_t)job->cropW << 20) / dstW;
+@@ -783,7 +816,7 @@ static inline void erhaiIspRenderBlocks(const ErhaiIspRenderJob *job, uint32_t b
+             erhaiIspSampleRgbBilinear(job->lin, job->srcW, sxs[k], sys[k], job->effBayer, &lr, &lg, &lb);
+           else
+             erhaiIspSampleRgb(job->lin, job->srcW, sxs[k], sys[k], job->effBayer, &lr, &lg, &lb);
+-          erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, &ccm, lut, &r8, &g8, &b8);
++          erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, whiteCap, &ccm, lut, &r8, &g8, &b8);
+           rSum += r8;
+           gSum += g8;
+           bSum += b8;
+@@ -829,7 +862,7 @@ static inline void erhaiIspRenderBlocks(const ErhaiIspRenderJob *job, uint32_t b
+             erhaiIspSampleRgbBilinear(job->lin, job->srcW, sxs[k], sys[k], job->effBayer, &lr, &lg, &lb);
+           else
+             erhaiIspSampleRgb(job->lin, job->srcW, sxs[k], sys[k], job->effBayer, &lr, &lg, &lb);
+-          erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, &ccm, lut, &r8, &g8, &b8);
++          erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, whiteCap, &ccm, lut, &r8, &g8, &b8);
+           dsts[k][0] = b8;
+           dsts[k][1] = g8;
+           dsts[k][2] = r8;
+@@ -1150,6 +1183,7 @@ static inline int erhaiIspRenderCore(const uint8_t *raw, size_t rawBytes,
+   const uint32_t mulR = erhaiIspClampU32((int32_t)lrintf(awb->gainR * awb->digital * scale), 1u, 1u << 20);
+   const uint32_t mulG = erhaiIspClampU32((int32_t)lrintf(awb->digital * scale), 1u, 1u << 20);
+   const uint32_t mulB = erhaiIspClampU32((int32_t)lrintf(awb->gainB * awb->digital * scale), 1u, 1u << 20);
++  const int32_t whiteCap = erhaiIspClampI32((int32_t)(((uint64_t)(1023u - black) * mulG) >> 10), 1, 4095);
+ 
+   uint8_t *rPlane0 = runDenoise ? dn->tmpY : plane0;
+   uint8_t *rPlane1 = runDenoise ? dn->tmpUV : plane1;
+@@ -1160,7 +1194,7 @@ static inline int erhaiIspRenderCore(const uint8_t *raw, size_t rawBytes,
+       lin,    erhaiIspToneLut4096(), rPlane0, rPlane1, rStride0, rStride1,
+       srcW,   srcH,                  cropX,   cropY,   cropW,    cropH,
+       dstW,   dstH,                  effBayer,
+-      mulR,   mulG,                  mulB,    erhaiIspAdaptCcm(baseCcm, noiseLevel),
++      mulR,   mulG,                  mulB,    whiteCap, erhaiIspAdaptCcm(baseCcm, noiseLevel),
+       strips, is420v,                noiseLevel >= 96u ? 1 : 0,
+   };
+ #ifdef __APPLE__
+diff --git a/drivers/soc/camera/LensMotor.h b/drivers/soc/camera/LensMotor.h
+index 0cc4c3b..29d816c 100644
+--- a/drivers/soc/camera/LensMotor.h
++++ b/drivers/soc/camera/LensMotor.h
+@@ -6,12 +6,17 @@
+ #pragma once
+ #include <stddef.h>
+ #include <stdint.h>
++#ifndef ERHAI_CAMERA_REAR_LENS_IS_DW9807
++#define ERHAI_CAMERA_REAR_LENS_IS_DW9807 0u
++#endif
+ 
+ namespace sm8750camera {
+ 
+ constexpr uint8_t kLensSetup[][2] = {{0xed, 0xab}, {0x06, 0x84}, {0x07, 0x01}, {0x08, 0x6f}};
++constexpr uint8_t kDw9807Setup[][2] = {{0x02, 0x01}, {0x02, 0x00}, {0x02, 0x02}, {0x06, 0x40}, {0x07, 0x60}};
+ constexpr uint8_t kLensPosition = 0x03;
+ constexpr unsigned kLensMax = 1023;
++constexpr unsigned kDw9807Max = 400;                          // TB378FC dongwoon,focus-range = <0 400>
+ constexpr unsigned kLensMoveUs = 11000;                       // AW86017 data sheet, registers 0x06 to 0x08: 0.75 x 14.28 ms
+ constexpr unsigned kLensPowerUs = 10000;                      // actuatorDriver's power-up: the I/O supply 1 ms, the motor's 10 ms
+ constexpr unsigned kLensSetupUs = 100;                        // actuatorDriver's wait after each word
+@@ -41,9 +46,16 @@ class LensMotor {
+   {
+     if (!on_) return;
+     settle();
+-    for (const auto &w : kLensSetup) {
+-      if (!io.write(w, 2)) return cut();
+-      io.delay(kLensSetupUs);
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      for (unsigned i = 0; i < sizeof kDw9807Setup / sizeof kDw9807Setup[0]; ++i) {
++        if (!io.write(kDw9807Setup[i], 2)) return cut();
++        io.delay(i < 2u ? 1000u : kLensSetupUs);
++      }
++    } else {
++      for (const auto &w : kLensSetup) {
++        if (!io.write(w, 2)) return cut();
++        io.delay(kLensSetupUs);
++      }
+     }
+     ready_ = true;
+     if (!io.stored(kLensStored, stored_, sizeof stored_))
+@@ -53,6 +65,7 @@ class LensMotor {
+   bool move(unsigned position)
+   {
+     if (!ready_ || position > kLensMax) return false;
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807 && position > kDw9807Max) position = kDw9807Max;
+     if (set(position)) return true;
+     cut();
+     return false;
+@@ -62,6 +75,11 @@ class LensMotor {
+   {
+     while (ready_ && position_ > kLensRest && set(position_ / 2)) {}
+     if (ready_) settle();
++    if (ready_ && ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      const uint8_t pd[2] = {0x02, 0x01};
++      (void)io.write(pd, 2);
++      io.delay(1000);
++    }
+     if (on_) cut();
+   }
+ 
+@@ -80,8 +98,15 @@ class LensMotor {
+   bool set(unsigned position)
+   {
+     settle();
+-    const uint8_t w[3] = {kLensPosition, uint8_t(position >> 8), uint8_t(position)};
+-    if (!io.write(w, 3)) return false;
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      // GT9772B/DW9807 requires two separate 2-byte I2C transfers for MSB (0x03) and LSB (0x04).
++      const uint8_t msb[2] = {0x03, uint8_t((position >> 8) & 0x03u)};
++      const uint8_t lsb[2] = {0x04, uint8_t(position & 0xffu)};
++      if (!io.write(msb, 2) || !io.write(lsb, 2)) return false;
++    } else {
++      const uint8_t w[3] = {kLensPosition, uint8_t(position >> 8), uint8_t(position)};
++      if (!io.write(w, 3)) return false;
++    }
+     position_ = position;
+     ++moves_;
+     readyUs_ = io.nowUs() + kLensMoveUs;
+diff --git a/drivers/soc/camera/NOTICE.md b/drivers/soc/camera/NOTICE.md
+index 12da29f..490436d 100644
+--- a/drivers/soc/camera/NOTICE.md
++++ b/drivers/soc/camera/NOTICE.md
+@@ -10,6 +10,8 @@ The original BSD license is retained in `LICENSE`. Board configuration, sensor s
+ 
+ `SmartSensTables.h` contains register data from `drivers/media/i2c/sc1300cs.c` and `sc820cs.c` in `https://github.com/yzddmr6/linux-sm8750`, commit `658c139dd9f3f51acd019545febb65f7a7956be2`, under GPL-2.0-only. The original sources cite TheMojoMan/oneplus-erhai-linux commit `74ba8ddb4dc8fd930841b6802053b4362b59ce46`, Android bus captures, and copyright Qualcomm Innovation Center, Inc. `SmartSens.h` follows those drivers' control encoding and retains the MediaTek attribution for the vendor reference, commit `9c93b939b3198a82775bbe3fb74f6e647b533825` of `oppo-source/android_kernel_oppo_mt6835` (copyright 2015/2018 MediaTek Inc., GPL-2.0).
+ 
++`Ov13b10Tables.h` contains 19.2 MHz 4-lane 560 MHz register tables from upstream Linux v6.12 `drivers/media/i2c/ov13b10.c` (copyright (c) 2021 Intel Corporation, GPL-2.0-only). `Gc08a8Regs.h` contains 19.2 MHz 4-lane 336 MHz register tables derived from the Linux `gc08a8` sensor driver (GPL-2.0-only).
++
+ `CameraTables.h` retains the 103-entry CSIPHY lane data from the pinned UniXNU `data/camera/csiphy-v2.4.tbl`. Its Linux source is `drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c` in yzddmr6/linux-sm8750 at 7f8d6bedde479a01f4a05d6d0581b43c7fd20a01, as recorded in the top-level `NOTICE`. License: GPL-2.0-only; copyright (c) 2011–2015 The Linux Foundation and (c) 2016–2018 Linaro Ltd. The SmartSens reference Linux revision uses a different CSIPHY source without a `CAMSS_8750` initialization case; it is not claimed as the source of this lane table.
+ 
+ `ErhaiCameraShading.h` contains lens shading tables from `com.qti.tuned.erhaimain.bin` and `com.qti.tuned.erhaifront.bin` of OnePlus OTA C.34, as recorded in the top-level `pins/stock-license-status.lock.toml`, under `LicenseRef-OnePlus-C34-Stock`.
+diff --git a/drivers/soc/camera/Ov13b10Tables.h b/drivers/soc/camera/Ov13b10Tables.h
+new file mode 100644
+index 0000000..1d53fe1
+--- /dev/null
++++ b/drivers/soc/camera/Ov13b10Tables.h
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// Copyright (c) 2021 Intel Corporation.
++// Origin: Linux v6.12 drivers/media/i2c/ov13b10.c
++//   (mipi_data_rate_1120mbps, mode_2104x1560_regs, mode_4208x3120_regs).
++// 19.2 MHz external clock, 4 MIPI CSI-2 lanes @ 560 MHz (1120 Mbps/lane), SGRBG10.
++#pragma once
++#include "SmartSensTables.h"
++
++namespace erhaicamera {
++
++constexpr Register ov13b10_init_1120mbps[126] = {
++    {0x0303, 0x04}, {0x0305, 0xaf}, {0x0321, 0x00}, {0x0323, 0x04}, {0x0324, 0x01}, {0x0325, 0xa4},
++    {0x0326, 0x81}, {0x0327, 0x04}, {0x3012, 0x07}, {0x3013, 0x32}, {0x3107, 0x23}, {0x3501, 0x0c},
++    {0x3502, 0x10}, {0x3504, 0x08}, {0x3508, 0x07}, {0x3509, 0xc0}, {0x3600, 0x16}, {0x3601, 0x54},
++    {0x3612, 0x4e}, {0x3620, 0x00}, {0x3621, 0x68}, {0x3622, 0x66}, {0x3623, 0x03}, {0x3662, 0x92},
++    {0x3666, 0xbb}, {0x3667, 0x44}, {0x366e, 0xff}, {0x366f, 0xf3}, {0x3675, 0x44}, {0x3676, 0x00},
++    {0x367f, 0xe9}, {0x3681, 0x32}, {0x3682, 0x1f}, {0x3683, 0x0b}, {0x3684, 0x0b}, {0x3704, 0x0f},
++    {0x3706, 0x40}, {0x3708, 0x3b}, {0x3709, 0x72}, {0x370b, 0xa2}, {0x3714, 0x24}, {0x371a, 0x3e},
++    {0x3725, 0x42}, {0x3739, 0x12}, {0x3767, 0x00}, {0x377a, 0x0d}, {0x3789, 0x18}, {0x3790, 0x40},
++    {0x3791, 0xa2}, {0x37c2, 0x04}, {0x37c3, 0xf1}, {0x37d9, 0x0c}, {0x37da, 0x02}, {0x37dc, 0x02},
++    {0x37e1, 0x04}, {0x37e2, 0x0a}, {0x3800, 0x00}, {0x3801, 0x00}, {0x3802, 0x00}, {0x3803, 0x08},
++    {0x3804, 0x10}, {0x3805, 0x8f}, {0x3806, 0x0c}, {0x3807, 0x47}, {0x3808, 0x10}, {0x3809, 0x70},
++    {0x380a, 0x0c}, {0x380b, 0x30}, {0x380c, 0x04}, {0x380d, 0x98}, {0x380e, 0x0c}, {0x380f, 0x7c},
++    {0x3811, 0x0f}, {0x3813, 0x09}, {0x3814, 0x01}, {0x3815, 0x01}, {0x3816, 0x01}, {0x3817, 0x01},
++    {0x381f, 0x08}, {0x3820, 0x88}, {0x3821, 0x00}, {0x3822, 0x14}, {0x382e, 0xe6}, {0x3c80, 0x00},
++    {0x3c87, 0x01}, {0x3c8c, 0x19}, {0x3c8d, 0x1c}, {0x3ca0, 0x00}, {0x3ca1, 0x00}, {0x3ca2, 0x00},
++    {0x3ca3, 0x00}, {0x3ca4, 0x50}, {0x3ca5, 0x11}, {0x3ca6, 0x01}, {0x3ca7, 0x00}, {0x3ca8, 0x00},
++    {0x4008, 0x02}, {0x4009, 0x0f}, {0x400a, 0x01}, {0x400b, 0x19}, {0x4011, 0x21}, {0x4017, 0x08},
++    {0x4019, 0x04}, {0x401a, 0x58}, {0x4032, 0x1e}, {0x4050, 0x02}, {0x4051, 0x09}, {0x405e, 0x00},
++    {0x4066, 0x02}, {0x4501, 0x00}, {0x4502, 0x10}, {0x4505, 0x00}, {0x4800, 0x64}, {0x481b, 0x3e},
++    {0x481f, 0x30}, {0x4825, 0x34}, {0x4837, 0x0e}, {0x484b, 0x01}, {0x4883, 0x02}, {0x5000, 0xff},
++    {0x5001, 0x0f}, {0x5045, 0x20}, {0x5046, 0x20}, {0x5047, 0xa4}, {0x5048, 0x20}, {0x5049, 0xa4},
++};
++
++constexpr Register ov13b10_mode_2104x1560[41] = {
++    {0x0305, 0xaf}, {0x3501, 0x06}, {0x3662, 0x88}, {0x3714, 0x28}, {0x3739, 0x10}, {0x37c2, 0x14},
++    {0x37d9, 0x06}, {0x37e2, 0x0c}, {0x3800, 0x00}, {0x3801, 0x00}, {0x3802, 0x00}, {0x3803, 0x08},
++    {0x3804, 0x10}, {0x3805, 0x8f}, {0x3806, 0x0c}, {0x3807, 0x47}, {0x3808, 0x08}, {0x3809, 0x38},
++    {0x380a, 0x06}, {0x380b, 0x18}, {0x380c, 0x04}, {0x380d, 0x98}, {0x380e, 0x06}, {0x380f, 0x3e},
++    {0x3810, 0x00}, {0x3811, 0x07}, {0x3812, 0x00}, {0x3813, 0x05}, {0x3814, 0x03}, {0x3816, 0x03},
++    {0x3820, 0x8b}, {0x3c8c, 0x18}, {0x4008, 0x00}, {0x4009, 0x05}, {0x4050, 0x00}, {0x4051, 0x05},
++    {0x4501, 0x08}, {0x4505, 0x00}, {0x4837, 0x0e}, {0x5000, 0xfd}, {0x5001, 0x0d},
++};
++
++constexpr Register ov13b10_mode_4208x3120[41] = {
++    {0x0305, 0xaf}, {0x3501, 0x0c}, {0x3662, 0x92}, {0x3714, 0x24}, {0x3739, 0x12}, {0x37c2, 0x04},
++    {0x37d9, 0x0c}, {0x37e2, 0x0a}, {0x3800, 0x00}, {0x3801, 0x00}, {0x3802, 0x00}, {0x3803, 0x08},
++    {0x3804, 0x10}, {0x3805, 0x8f}, {0x3806, 0x0c}, {0x3807, 0x47}, {0x3808, 0x10}, {0x3809, 0x70},
++    {0x380a, 0x0c}, {0x380b, 0x30}, {0x380c, 0x04}, {0x380d, 0x98}, {0x380e, 0x0c}, {0x380f, 0x7c},
++    {0x3810, 0x00}, {0x3811, 0x0f}, {0x3812, 0x00}, {0x3813, 0x09}, {0x3814, 0x01}, {0x3816, 0x01},
++    {0x3820, 0x88}, {0x3c8c, 0x19}, {0x4008, 0x02}, {0x4009, 0x0f}, {0x4050, 0x02}, {0x4051, 0x09},
++    {0x4501, 0x00}, {0x4505, 0x00}, {0x4837, 0x0e}, {0x5000, 0xff}, {0x5001, 0x0f},
++};
++
++}  // namespace erhaicamera
+diff --git a/drivers/soc/camera/Sm8750Camera.cpp b/drivers/soc/camera/Sm8750Camera.cpp
+index 9cd2beb..e01447d 100644
+--- a/drivers/soc/camera/Sm8750Camera.cpp
++++ b/drivers/soc/camera/Sm8750Camera.cpp
+@@ -503,7 +503,7 @@ void reportControllers(const Survey &s)
+       note("mclk%u: rcg %08x/%08x m %02x n %02x d %02x (source %u%s, %llu Hz from the XO) branch %08x (%s)%s", i, m.rcg[i].cmd,
+            m.rcg[i].cfg, m.rcg[i].m & 0xff, m.rcg[i].n & 0xff, m.rcg[i].d & 0xff, rcgSource(m.rcg[i].cfg),
+            m.rcg[i].rootOff ? ", root off" : "", (unsigned long long)m.rcg[i].hz, m.branch[i], branchWord(m.branch[i]),
+-           i == 1 ? " <- rear (24 MHz in Linux)" : i == 4 ? " <- front (19.2 MHz)" : "");
++           i == ERHAI_CAMERA_REAR_MCLK ? " <- rear" : i == ERHAI_CAMERA_FRONT_MCLK ? " <- front" : "");
+   }
+   for (unsigned i = 0; i < kBlockCount; ++i) {
+     const BlockState &b = s.blocks[i];
+diff --git a/drivers/soc/camera/SmartSens.h b/drivers/soc/camera/SmartSens.h
+index c8f0293..4f096fb 100644
+--- a/drivers/soc/camera/SmartSens.h
++++ b/drivers/soc/camera/SmartSens.h
+@@ -6,7 +6,15 @@
+ // commit 9c93b939b3198a82775bbe3fb74f6e647b533825 (GPL-2.0).
+ #pragma once
+ #include "SmartSensTables.h"
++#include "Ov13b10Tables.h"
++#include "Gc08a8Regs.h"
+ #include <stddef.h>
++#ifndef ERHAI_CAMERA_REAR_IS_OV13B10
++#define ERHAI_CAMERA_REAR_IS_OV13B10 0u
++#endif
++#ifndef ERHAI_CAMERA_FRONT_IS_GC08A8
++#define ERHAI_CAMERA_FRONT_IS_GC08A8 0u
++#endif
+ namespace erhaicamera {
+ enum class Sensor { rear, front };
+ enum class Rail { dovdd, rearDvdd, frontDvdd, avdd, vaf, phyRear, phyFront, phyPll };
+@@ -17,11 +25,27 @@ struct BoardSensor {
+     unsigned sda, scl, reset, resetPpid;
+ };
+ struct Mode { unsigned width, height, hts, vts, pixelRate; };
++constexpr bool rearIsOv13b10() { return ERHAI_CAMERA_REAR_IS_OV13B10 != 0u; }
++constexpr bool frontIsGc08a8() { return ERHAI_CAMERA_FRONT_IS_GC08A8 != 0u; }
+ constexpr Mode mode(Sensor s, bool bin) {
+-    return s == Sensor::rear ? Mode{bin ? 2104u : 4160u, bin ? 1560u : 3120u, 1250, 3200, 480000000}
+-                            : Mode{bin ? 1632u : 3264u, bin ? 1224u : 2448u, 1760, 2500, 264000000};
++    if (s == Sensor::rear) {
++        if (rearIsOv13b10()) return Mode{bin ? 2104u : 4208u, bin ? 1560u : 3120u, 1176u, 3196u, 448000000u};
++        return Mode{bin ? 2104u : 4160u, bin ? 1560u : 3120u, 1250u, 3200u, 480000000u};
++    }
++    if (frontIsGc08a8()) return Mode{3264u, 2448u, 1826u, 2548u, 268800000u};
++    return Mode{bin ? 1632u : 3264u, bin ? 1224u : 2448u, 1760u, 2500u, 264000000u};
++}
++constexpr uint16_t chipIdReg(Sensor s) {
++    if (s == Sensor::rear) return rearIsOv13b10() ? 0x300au : 0x3107u;
++    return frontIsGc08a8() ? 0x03f0u : 0x3107u;
++}
++constexpr unsigned chipIdBytes(Sensor s) {
++    return (s == Sensor::rear && rearIsOv13b10()) ? 3u : 2u;
++}
++constexpr uint32_t chipId(Sensor s) {
++    if (s == Sensor::rear) return rearIsOv13b10() ? 0x560d42u : 0xc658u;
++    return frontIsGc08a8() ? 0x08a8u : 0xd154u;
+ }
+-constexpr unsigned chipId(Sensor s) { return s == Sensor::rear ? 0xc658 : 0xd154; }
+ constexpr unsigned phyTimerRcg(unsigned phy) { return 0x10004 + 0x20 * phy; }
+ constexpr unsigned phyTimerBranch(unsigned phy) { return phyTimerRcg(phy) + 0x18; }
+ constexpr unsigned phyBranch(unsigned phy) { return phyTimerRcg(phy) + 0x1c; }
+@@ -41,6 +65,10 @@ template<class Ops> class SmartSens {
+         for (const auto &r : entries) if (!io.write(board.address, r.address, 1, r.value)) return false;
+         return true;
+     }
++    template<size_t N> bool tableGc08a8(const eldengc08a8::Reg8 (&entries)[N]) {
++        for (const auto &r : entries) if (!io.write(board.address, r.reg, 1, r.val)) return false;
++        return true;
++    }
+ public:
+     SmartSens(Ops &ops, const BoardSensor &b, Sensor s): io(ops), board(b), sensor(s) {}
+     bool vote(Rail r, bool on) { return shared(r) && !on ? true : io.vote(r, on); }
+@@ -65,12 +93,26 @@ template<class Ops> class SmartSens {
+         if (!io.reset(board, true)) { powerOff(); return false; }
+         io.delay(12000);
+         uint32_t id = 0;
+-        if (!io.read(board.address, 0x3107, 2, id) || id != chipId(sensor)) { powerOff(); return false; }
++        if (!io.read(board.address, chipIdReg(sensor), chipIdBytes(sensor), id) || id != chipId(sensor)) { powerOff(); return false; }
+         powered = true;
+         return true;
+     }
+     bool controls(unsigned exposure, unsigned gain) {
+         const Mode m = mode(sensor, true);
++        if (sensor == Sensor::rear && rearIsOv13b10()) {
++            if (!powered || exposure < 4u || exposure > m.vts - 8u || gain < 1024u || gain > 16384u) return false;
++            // Convert Q10 (1024 = 1x) to OV13B10 0x3508 Q8 (0x0100 = 1x .. 0x0f80 = 15.5x, LSB 0 per Linux ctrl->val << 1).
++            unsigned regGain = (gain >> 2) & ~1u;
++            if (regGain < 0x0100u) regGain = 0x0100u;
++            if (regGain > 0x0f80u) regGain = 0x0f80u;
++            return io.write(board.address, 0x3500u, 3, exposure) &&
++                   io.write(board.address, 0x3508u, 2, regGain);
++        }
++        if (sensor == Sensor::front && frontIsGc08a8()) {
++            if (!powered || exposure < 4u || exposure > m.vts - 16u || gain < 1024u || gain > 16384u) return false;
++            return io.write(board.address, 0x0202u, 2, exposure) &&
++                   io.write(board.address, 0x0204u, 2, gain);
++        }
+         const unsigned margin = sensor == Sensor::rear ? 5 : 4;
+         if (!powered || exposure < (sensor == Sensor::rear ? 4u : 2u) || exposure > m.vts - margin ||
+             (sensor == Sensor::rear && (exposure & 1)) || gain < 1024 || gain > 16384) return false;
+@@ -81,10 +123,25 @@ template<class Ops> class SmartSens {
+                io.write(board.address, sensor == Sensor::rear ? 0x3e09u : 0x3e08u, 1, coarse[stage]) &&
+                io.write(board.address, 0x3e07, 1, (gain >> stage) >> 3);
+     }
+-    // Native BGGR output (CameraLease.h kSensorBayer); user-space ISP rotates the finished image by 180 degrees.
+     bool configure(bool bin = true) {
+         if (!powered || streaming) return false;
+         configured = false;
++        if (sensor == Sensor::rear && rearIsOv13b10()) {
++            if (!io.write(board.address, 0x0103u, 1, 1u)) return false;
++            io.delay(11000);
++            const Mode m = mode(sensor, bin);
++            const bool ok = table(ov13b10_init_1120mbps) &&
++                            (bin ? table(ov13b10_mode_2104x1560) : table(ov13b10_mode_4208x3120)) &&
++                            io.write(board.address, 0x380eu, 2, m.vts);
++            configured = ok && controls(1000, 1024);
++            return configured;
++        }
++        if (sensor == Sensor::front && frontIsGc08a8()) {
++            const bool ok = tableGc08a8(eldengc08a8::kGc08a8InitRegs) &&
++                            tableGc08a8(eldengc08a8::kGc08a8Mode3264x2448Regs);
++            configured = ok && controls(1000, 1024);
++            return configured;
++        }
+         if (!io.write(board.address, 0x0103, 1, 1)) return false;
+         io.delay(11000);
+         bool ok = sensor == Sensor::rear ? table(sc1300cs_mode) : table(sc820cs_mode);
+diff --git a/drivers/soc/camera/board-header.py b/drivers/soc/camera/board-header.py
+index 29e6ce7..08605c8 100644
+--- a/drivers/soc/camera/board-header.py
++++ b/drivers/soc/camera/board-header.py
+@@ -15,12 +15,20 @@ def generate(source, target):
+     lines = ['// SPDX-License-Identifier: BSD-2-Clause-Patent', '// Generated from board.toml; do not edit.', '#pragma once']
+     for name in names:
+         lines.append(f'#define ERHAI_CAMERA_{name.upper()} {int(c[name])}u')
++    rear_sensor = c.get("rear_sensor", "SC1300CS")
++    front_sensor = c.get("front_sensor", "SC820CS")
++    rear_lens = c.get("rear_lens_driver", "CN3927")
++    rear_cci_master = int(c.get("rear_cci_master", 0 if int(c["rear_sda"]) == 113 else 1))
+     lines.append(f'#define ERHAI_CAMERA_REAR_RESET_GPIO {int(c.get("rear_reset_gpio", 0))}u')
+     lines.append(f'#define ERHAI_CAMERA_REAR_ROTATION_DEG {int(c.get("rear_rotation_deg", 0))}u')
+     lines.append(f'#define ERHAI_CAMERA_FRONT_ROTATION_DEG {int(c.get("front_rotation_deg", 0))}u')
+-    lines.append(f'#define ERHAI_CAMERA_REAR_SENSOR {json.dumps(c.get("rear_sensor", "SC1300CS"))}')
+-    lines.append(f'#define ERHAI_CAMERA_FRONT_SENSOR {json.dumps(c.get("front_sensor", "SC820CS"))}')
+-    lines.append(f'#define ERHAI_CAMERA_REAR_LENS_DRIVER {json.dumps(c.get("rear_lens_driver", "CN3927"))}')
++    lines.append(f'#define ERHAI_CAMERA_REAR_SENSOR {json.dumps(rear_sensor)}')
++    lines.append(f'#define ERHAI_CAMERA_FRONT_SENSOR {json.dumps(front_sensor)}')
++    lines.append(f'#define ERHAI_CAMERA_REAR_LENS_DRIVER {json.dumps(rear_lens)}')
++    lines.append(f'#define ERHAI_CAMERA_REAR_IS_OV13B10 {1 if rear_sensor.upper() == "OV13B10" else 0}u')
++    lines.append(f'#define ERHAI_CAMERA_FRONT_IS_GC08A8 {1 if front_sensor.upper() == "GC08A8" else 0}u')
++    lines.append(f'#define ERHAI_CAMERA_REAR_LENS_IS_DW9807 {1 if rear_lens.upper() == "DW9807" else 0}u')
++    lines.append(f'#define ERHAI_CAMERA_REAR_CCI_MASTER {rear_cci_master}u')
+     if len(c['rails']) != 10:
+         raise ValueError('Expected six sensor rail records, the focus motor and three shared PHY rails')
+     for i, (name, sid, ldo, mv) in enumerate(c['rails']):
+diff --git a/drivers/soc/camera/tests/zhiyu_camera_host.cpp b/drivers/soc/camera/tests/zhiyu_camera_host.cpp
+index 4ad1d69..fdf7c67 100644
+--- a/drivers/soc/camera/tests/zhiyu_camera_host.cpp
++++ b/drivers/soc/camera/tests/zhiyu_camera_host.cpp
+@@ -4,6 +4,12 @@
+ #include <string.h>
+ #include "../Dw9807Vcm.h"
+ #include "../Ov13b10.h"
++#include "CameraHw.h"
++#include "CameraLease.h"
++#include "CameraPower.h"
++#include "CameraStream.h"
++#include "CciMaster.h"
++#include "LensMotor.h"
+ 
+ using namespace sm8750camera;
+ 
+@@ -89,6 +95,109 @@ int main() {
+     assert(ov13b10SetStream(ov, true) && ov.lastMode == 1u);
+     assert(ov13b10SetStream(ov, false) && ov.lastMode == 0u);
+ 
++    // Verify TB378FC live Sm8750Camera wiring (OV13B10 + GC08A8 + DW9807 + CCI0 M0 + TLMM rear reset + 19.2 MHz MCLK + 24 MiB arena).
++    static_assert(ERHAI_CAMERA_REAR_IS_OV13B10 == 1u);
++    static_assert(ERHAI_CAMERA_FRONT_IS_GC08A8 == 1u);
++    static_assert(ERHAI_CAMERA_REAR_LENS_IS_DW9807 == 1u);
++    static_assert(kCciMaster == 0u);
++    static_assert(kHasRearResetGpio);
++    static_assert(kPins[kPinRearReset].gpio == 11u);
++    static_assert(kSensors[0].idReg == 0x300au && kSensors[0].idValue == 0x560d42u);
++    static_assert(kSensors[1].idReg == 0x03f0u && kSensors[1].idValue == 0x08a8u);
++    static_assert(kSensors[0].mclk == 3u && kSensors[0].mclkHz == kXoHz);
++    static_assert(kSensors[1].mclk == 4u && kSensors[1].mclkHz == kXoHz);
++    static_assert(kMaxCameraArenaBytes == (24u << 20));
++    static_assert(cciResetMaster(0u) == kCciResetM0 && cciResetMaster(1u) == kCciResetM1);
++
++    // Verify Bayer orders and ping-pong DMA layouts for both live sensors.
++    assert(sensorBayer(kSm8750CameraRear) == kSm8750CameraGRBG);
++    assert(sensorBayer(kSm8750CameraFront) == kSm8750CameraRGGB);
++    PairLayout rearPair{}, frontPair{};
++    assert(pairLayout(2104u, 1560u, rearPair) && rearPair.arena <= kMaxCameraArenaBytes);
++    assert(pairLayout(3264u, 2448u, frontPair) && frontPair.arena == (20u << 20));
++    assert(tableMode("ov13b10", 2104u, 1560u) != nullptr);
++    assert(tableMode("ov13b10", 4208u, 3120u) != nullptr);
++    assert(tableMode("gc08a8", 3264u, 2448u) != nullptr);
++
++    // Verify live SmartSens<Ops> dispatch for TB378FC rear OV13B10 and front GC08A8.
++    struct LiveSensorMock {
++        uint32_t expectedId = 0;
++        uint16_t expectedIdReg = 0;
++        unsigned expectedIdBytes = 0;
++        unsigned writeCount = 0;
++        uint16_t lastReg = 0;
++        uint32_t lastVal = 0;
++        uint32_t vtsWritten = 0;
++        uint32_t gainWritten = 0;
++        uint32_t expWritten = 0;
++        bool vote(erhaicamera::Rail, bool) { return true; }
++        bool reset(const erhaicamera::BoardSensor &, bool) { return true; }
++        bool mclk(unsigned, unsigned hz, bool) { return hz == 19200000u; }
++        void delay(unsigned) {}
++        bool read(unsigned, unsigned reg, unsigned bytes, uint32_t &val) {
++            assert(reg == expectedIdReg && bytes == expectedIdBytes);
++            val = expectedId;
++            return true;
++        }
++        bool write(unsigned, unsigned reg, unsigned, unsigned val) {
++            ++writeCount;
++            lastReg = uint16_t(reg);
++            lastVal = val;
++            if (reg == 0x380eu) vtsWritten = val;
++            if (reg == 0x3508u || reg == 0x0204u) gainWritten = val;
++            if (reg == 0x3500u || reg == 0x0202u) expWritten = val;
++            return true;
++        }
++    };
++    {
++        LiveSensorMock rm{0x560d42u, 0x300au, 3u};
++        erhaicamera::SmartSens<LiveSensorMock> rear(rm, kSensorBoards[0], erhaicamera::Sensor::rear);
++        assert(rear.powerOn() && rear.identify() && rear.configure(true));
++        assert(rm.vtsWritten == 3196u);
++        assert(rm.expWritten == 1000u && rm.gainWritten == 0x0100u);
++        assert(rear.controls(1501u, 15872u)); // odd exposure allowed on OV13B10; 15.5x -> 0x0f80
++        assert(rm.expWritten == 1501u && rm.gainWritten == 0x0f80u);
++        assert(rear.start() && rm.lastReg == 0x0100u && rm.lastVal == 1u);
++        assert(rear.stop() && rm.lastReg == 0x0100u && rm.lastVal == 0u);
++        assert(rear.powerOff());
++    }
++    {
++        LiveSensorMock fm{0x08a8u, 0x03f0u, 2u};
++        erhaicamera::SmartSens<LiveSensorMock> front(fm, kSensorBoards[1], erhaicamera::Sensor::front);
++        assert(front.powerOn() && front.identify() && front.configure(true));
++        assert(fm.writeCount == 265u + 173u + 2u);
++        assert(fm.expWritten == 1000u && fm.gainWritten == 1024u);
++        assert(front.controls(2000u, 4096u));
++        assert(fm.expWritten == 2000u && fm.gainWritten == 4096u);
++        assert(front.start() && fm.lastReg == 0x0100u && fm.lastVal == 1u);
++        assert(front.stop() && fm.lastReg == 0x0100u && fm.lastVal == 0u);
++        assert(front.powerOff());
++    }
++
++    // Verify LensMotor DW9807 wiring sends only 2-byte I2C writes and clamps to 400.
++    struct LiveLensMock {
++        unsigned twoByteWrites = 0, burstWrites = 0;
++        uint8_t regs[16] = {};
++        bool rail(bool) { return true; }
++        bool write(const uint8_t *b, unsigned n) {
++            if (n == 2u) { ++twoByteWrites; if (b[0] < sizeof regs) regs[b[0]] = b[1]; return true; }
++            ++burstWrites;
++            return false;
++        }
++        bool stored(uint16_t, uint8_t *, unsigned) { return false; }
++        void delay(unsigned) {}
++        uint64_t nowUs() { return 100000u; }
++    };
++    LiveLensMock lm;
++    LensMotor<LiveLensMock &> lens(lm);
++    lens.powerOn();
++    lens.start();
++    assert(lens.ready() && lm.burstWrites == 0u);
++    assert(lens.move(600u) && lens.position() == kDw9807Max);
++    assert(lm.regs[3] == ((kDw9807Max >> 8) & 3u) && lm.regs[4] == (kDw9807Max & 0xffu));
++    lens.off();
++    assert(!lens.ready() && lm.burstWrites == 0u);
++
+     printf("PASS: zhiyu_camera_host\n");
+     return 0;
+ }
+diff --git a/tests/zhiyu/run_zhiyu_tests.py b/tests/zhiyu/run_zhiyu_tests.py
+index f12386b..a865a0a 100644
+--- a/tests/zhiyu/run_zhiyu_tests.py
++++ b/tests/zhiyu/run_zhiyu_tests.py
+@@ -127,7 +127,8 @@ def check_cpp_tests(out: Path):
+         (cxx, 'test_lenovo_pogo', ['drivers/board/zhiyu/keyboard/tests/test_lenovo_pogo.cpp'], []),
+         (cxx, 'test_pogo_session', ['drivers/board/zhiyu/keyboard/tests/test_pogo_session.cpp'], [f'-I{out}']),
+         (cxx, 'test_keyboard_clock_and_tp', ['drivers/board/zhiyu/keyboard/tests/test_keyboard_clock_and_tp.cpp'], [f'-I{out}']),
+-        (cxx, 'zhiyu_camera_host', ['drivers/soc/camera/tests/zhiyu_camera_host.cpp'], []),
++        (cxx, 'zhiyu_camera_host', ['drivers/soc/camera/tests/zhiyu_camera_host.cpp'],
++         [f'-I{out}', '-Idrivers/soc/camera', '-Idrivers/common/rpmh', '-Idrivers/common/include']),
+         (cxx, 'zhiyu_sdhc_host', ['drivers/common/ramblock/tests/zhiyu_sdhc_host.cpp'], []),
+         (cxx, 'zhiyu_charge_limit', ['drivers/soc/power/tests/zhiyu_charge_limit.cpp'], []),
+         (cxx, 'test_persist_mac', ['drivers/soc/ufs/tests/test_persist_mac.cpp'], []),
+diff --git a/tools/build-support/utilities.py b/tools/build-support/utilities.py
+index 70f6336..cc46a09 100644
+--- a/tools/build-support/utilities.py
++++ b/tools/build-support/utilities.py
+@@ -97,6 +97,11 @@ def version():
+                 'sdam_offset', 'sdam_stage_offset', 'sdam_of_suffix', 'sdam_header_offset', 'sdam_header_value')},
+             'esp_label': board.get('boot', {}).get('menu', {}).get('esp_label') or layout['ESP_NAME'],
+         },
++        'camera_isp': {
++            'rear_rotate180': int(board.get('camera', {}).get('rear_isp_rotate180', 1)),
++            'front_rotate180': int(board.get('camera', {}).get('front_isp_rotate180', 1)),
++            'use_erhai_shading': int(board.get('camera', {}).get('use_erhai_shading', 1)),
++        },
+         'erhaistatus': erhaistatus_pin(),
+     }
+     state = hashlib.sha256(json.dumps(meta, sort_keys=True).encode())
+diff --git a/userland/camera-extension/build.py b/userland/camera-extension/build.py
+index ee9b2c7..48ccdf4 100644
+--- a/userland/camera-extension/build.py
++++ b/userland/camera-extension/build.py
+@@ -4,6 +4,7 @@
+ import os
+ from pathlib import Path
+ import plistlib
++import runpy
+ import shutil
+ import subprocess
+ import sys
+@@ -19,12 +20,19 @@
+ def build(work):
+     source = Path(__file__).resolve().parent
+     driver = source.parents[1] / 'drivers/soc/camera'
++    cam_cfg = runpy.run_path(str(source.parents[1] / 'tools/board.py'))['CONFIG'].get('camera', {})
++    rear_rot180 = int(cam_cfg.get('rear_isp_rotate180', 1))
++    front_rot180 = int(cam_cfg.get('front_isp_rotate180', 1))
++    use_shading = int(cam_cfg.get('use_erhai_shading', 1))
+     work.mkdir(parents=True, exist_ok=True)
+     sdk, cc, ld, signer = (os.environ[k] for k in ('SDK', 'CC', 'LD', 'SIGNER'))
+ 
+     obj = work / 'ErhaiCameraExtension.o'
+     flags = ['-target', 'arm64e-apple-macos14.0', '-isysroot', sdk, '-O3',
+              '-Wall', '-Wextra', '-Werror', '-fobjc-arc', '-fblocks',
++             f'-DERHAI_ISP_REAR_ROTATE180={rear_rot180}',
++             f'-DERHAI_ISP_FRONT_ROTATE180={front_rot180}',
++             f'-DERHAI_ISP_USE_ERHAI_SHADING={use_shading}',
+              '-I', str(source), '-I', str(driver)]
+     subprocess.run([cc, *flags, '-c', str(source / 'ErhaiCameraExtension.m'), '-o', str(obj)], check=True)
+ 
+diff --git a/userland/camera-extension/tests/isp_host.c b/userland/camera-extension/tests/isp_host.c
+index b87def0..674a5c3 100644
+--- a/userland/camera-extension/tests/isp_host.c
++++ b/userland/camera-extension/tests/isp_host.c
+@@ -77,7 +77,7 @@ static void test_ccm_and_tone_lut_invariants(void)
+         lin, lut, yBuf, uvBuf, 8u, 8u,
+         16u, 16u, 0u, 0u, 16u, 16u,
+         8u, 8u, 3u,
+-        3215u, 3215u, 3215u, erhaiIspBuildCcm(0u),
++        3215u, 3215u, 3215u, 3010, erhaiIspBuildCcm(0u),
+         1u, 1, 0,
+     };
+     erhaiIspRenderBlocks(&job, 0u, 4u);
+@@ -93,10 +93,14 @@ static void test_ccm_and_tone_lut_invariants(void)
+   }
+ 
+   // Highlight clip protection: saturated sensor white under strong indoor AWB gains
+-  // must stay near-white (no magenta dip on G).
++  // must stay pure white (no purple/magenta dip on G even at low digital gain).
+   uint8_t hr = 0, hg = 0, hb = 0;
+   erhaiIspShadePixel(959u, 959u, 959u, 5200u, 3900u, 7800u, lut, &hr, &hg, &hb);
+-  assert(hr == 255u && hb == 255u && hg >= 245u);
++  assert(hr == 255u && hb == 255u && hg == 255u);
++  erhaiIspShadePixel(959u, 959u, 959u, 5785u, 2732u, 5785u, lut, &hr, &hg, &hb);
++  assert(hr == 255u && hb == 255u && hg == 255u);
++  erhaiIspShadePixel(650u, 959u, 650u, 5785u, 2732u, 5785u, lut, &hr, &hg, &hb);
++  assert(hr == hg && hg == hb && hr >= 245u);
+ 
+   // CCM improves channel separation for a desaturated raw skin/red tone (R=500, G=350, B=260).
+   uint8_t sr = 0, sg = 0, sb = 0;
+diff --git a/userland/camera/build.py b/userland/camera/build.py
+index f192228..83214cd 100644
+--- a/userland/camera/build.py
++++ b/userland/camera/build.py
+@@ -4,6 +4,7 @@
+ import os
+ from pathlib import Path
+ import plistlib
++import runpy
+ import subprocess
+ import sys
+ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+@@ -16,10 +17,18 @@
+ def build(output):
+     source = Path(__file__).resolve().parent
+     driver = source.parents[1] / 'drivers/soc/camera'
++    cam_cfg = runpy.run_path(str(source.parents[1] / 'tools/board.py'))['CONFIG'].get('camera', {})
++    rear_rot180 = int(cam_cfg.get('rear_isp_rotate180', 1))
++    front_rot180 = int(cam_cfg.get('front_isp_rotate180', 1))
++    use_shading = int(cam_cfg.get('use_erhai_shading', 1))
+     output.mkdir(parents=True, exist_ok=True)
+     sdk, cc, ld, signer = (os.environ[k] for k in ('SDK', 'CC', 'LD', 'SIGNER'))
+     flags = ['-target', 'arm64e-apple-macos14.0', '-isysroot', sdk, '-O3', '-Wall', '-Wextra', '-Werror',
+-             '-fobjc-arc', '-fblocks', '-I', str(driver)]
++             '-fobjc-arc', '-fblocks',
++             f'-DERHAI_ISP_REAR_ROTATE180={rear_rot180}',
++             f'-DERHAI_ISP_FRONT_ROTATE180={front_rot180}',
++             f'-DERHAI_ISP_USE_ERHAI_SHADING={use_shading}',
++             '-I', str(driver)]
+     for name in ('CameraClient', 'main', 'App'):
+         subprocess.run([cc, *flags, '-c', str(source / (name + '.m')), '-o', str(output / (name + '.o'))], check=True)
+     app = output / 'install/Applications/ErhaiCamera.app/Contents'

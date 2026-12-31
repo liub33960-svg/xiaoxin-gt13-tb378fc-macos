@@ -1,0 +1,424 @@
+From 4f6968eedf8d6ee41041bcd661bab069a08c27ed Mon Sep 17 00:00:00 2001
+From: yzddmr6 <46088090+yzddmr6@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:02:48 +0700
+Subject: [PATCH] wifi: AWDL makes its link anew on another channel
+
+With Wi-Fi on 5 GHz, awdl0 moving from channel 6 to 149 crashed the WLAN
+firmware about two seconds later, and Wi-Fi was gone for 12 s (#1136). Since
+awdl0 follows the system's schedule, every AirDrop transfer makes that move.
+
+The move was vdev down, stop, start on the new channel and up. The peer kept
+the association of the old one: the 2.4 GHz HT20 mode and the 802.11b rates,
+which 5 GHz does not have. ath12k never brings a station up on another channel
+like that. ath12k_mac_station_remove() takes the vdev down, stops it and
+deletes the peer, and ath12k_bss_assoc() sends the peer association before
+vdev up.
+
+A new channel now takes the path a new address already took: the link is torn
+down and made again. The three states of the switch in place, the restart
+variant of the vdev start command and the counter of the switches are gone. The
+channel is read when the vdev starts, so a schedule that comes while the link is
+being made does not make it twice. The log has one line for a link that came
+up or went away, not one for each of the steps.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/soc/wifi/Sm8750Wifi/Sm8750Wifi.cpp    |   3 +-
+ drivers/soc/wifi/Sm8750Wifi/WifiAssoc.h       |   9 +-
+ drivers/soc/wifi/Sm8750Wifi/WifiAwdlBridge.h  |  98 ++------------
+ drivers/soc/wifi/Sm8750Wifi/WifiHw.h          |   2 +-
+ .../Sm8750Wifi/tests/awdl_bridge_host.cpp     | 122 +++++++++++++++---
+ drivers/soc/wifi/include/Sm8750WifiRadio.h    |   1 -
+ 6 files changed, 119 insertions(+), 116 deletions(-)
+
+diff --git a/drivers/soc/wifi/Sm8750Wifi/Sm8750Wifi.cpp b/drivers/soc/wifi/Sm8750Wifi/Sm8750Wifi.cpp
+index 10317564c..c4027a069 100644
+--- a/drivers/soc/wifi/Sm8750Wifi/Sm8750Wifi.cpp
++++ b/drivers/soc/wifi/Sm8750Wifi/Sm8750Wifi.cpp
+@@ -5314,7 +5314,8 @@ __attribute__((noinline)) void awdlPublishProperty(IOService *owner, uint64_t no
+            gDp.st.lastErrDstCode, gDp.st.lastErrDstDecap, gDp.st.lastErrDstLen, gDp.st.lastErrDstInfo13,
+            gDp.st.lastErrDstFc, gDp.st.excLinksReturned, gDp.st.excLinkReturnFull, gDp.st.rxEntries);
+   owner->setProperty("sm8750-awdl", line);
+-  if (stateChanged) note("level 8: AWDL %s", line);
++  // One line for a link that came up or went away; the steps between are in the property.
++  if (stateChanged && (gAwdlBridge->state == AwdlState::Running || gAwdlBridge->state == AwdlState::Off)) note("level 8: AWDL %s", line);
+ }
+ 
+ __attribute__((noinline)) void awdlTurn(IOService *owner, uint64_t now)
+diff --git a/drivers/soc/wifi/Sm8750Wifi/WifiAssoc.h b/drivers/soc/wifi/Sm8750Wifi/WifiAssoc.h
+index 444b2ccad..af7514a5e 100644
+--- a/drivers/soc/wifi/Sm8750Wifi/WifiAssoc.h
++++ b/drivers/soc/wifi/Sm8750Wifi/WifiAssoc.h
+@@ -432,9 +432,9 @@ struct VdevStart {
+   bool passive = false, radar = false, pmf = false;
+ };
+ 
+-inline uint32_t assocBuildVdevStartEx(WmiWriter &w, uint8_t *buffer, uint32_t capacity, const VdevStart &start, bool restart)
++inline uint32_t assocBuildVdevStart(WmiWriter &w, uint8_t *buffer, uint32_t capacity, const VdevStart &start)
+ {
+-  wmiBegin(w, buffer, capacity, restart ? kWmiCmdVdevRestart : kWmiCmdVdevStart);
++  wmiBegin(w, buffer, capacity, kWmiCmdVdevStart);
+   uint8_t *cmd = wmiStruct(w, kWmiTagVdevStartCmd, kWmiVdevStartWords);
+   if (cmd) {
+     wmiPut(cmd, 0, start.vdevId);
+@@ -472,11 +472,6 @@ inline uint32_t assocBuildVdevStartEx(WmiWriter &w, uint8_t *buffer, uint32_t ca
+   return wmiEnd(w);
+ }
+ 
+-inline uint32_t assocBuildVdevStart(WmiWriter &w, uint8_t *buffer, uint32_t capacity, const VdevStart &start)
+-{
+-  return assocBuildVdevStartEx(w, buffer, capacity, start, false);
+-}
+-
+ struct VdevStartResp {
+   bool seen = false;
+   uint32_t vdevId = 0, requestorId = 0, respType = 0, status = 0, chainMask = 0;
+diff --git a/drivers/soc/wifi/Sm8750Wifi/WifiAwdlBridge.h b/drivers/soc/wifi/Sm8750Wifi/WifiAwdlBridge.h
+index ab8697e00..c8a340bfd 100644
+--- a/drivers/soc/wifi/Sm8750Wifi/WifiAwdlBridge.h
++++ b/drivers/soc/wifi/Sm8750Wifi/WifiAwdlBridge.h
+@@ -5,7 +5,7 @@
+ //   - Disjoint 16-bit mgmt/data TX desc_id namespaces (0x8001..0xbffe, 0xc001..0xfffe) & 8-slot DMA pool,
+ //   - Periodic PSF/MIF sync template transmission with live PhyTxTime/TargetTxTime stamping,
+ //   - STA-mode 6-slot WMI Data TX (WCN7860 WMI_VDEV_TYPE_STA single-peer AWDL VDEV),
+-//   - Deterministic VDEV 1 bringup, channel switch, per-radio HTT RX filter management, and teardown
++//   - Deterministic VDEV 1 bringup, per-radio HTT RX filter management, and teardown, which a new address or channel takes too
+ //     (VDEV_DOWN -> VDEV_STOP -> VDEV_STOPPED -> PEER_FLUSH_TIDS -> PEER_DELETE -> VDEV_DELETE -> DELETE_RESP).
+ #pragma once
+ #include <stdint.h>
+@@ -131,9 +131,6 @@ enum class AwdlState : uint8_t {
+   WaitingStartResp,
+   FinishingUp,
+   Running,
+-  SwitchingDown,
+-  WaitingSwitchStop,
+-  WaitingSwitchStart,
+   TeardownPeers,
+   TeardownVdevStop,
+   WaitingTeardownStop,
+@@ -763,9 +760,6 @@ struct WifiAwdlBridge {
+       if (!macOr) return;
+       macCopy(activeSelfMac, desiredSelfMac);
+       macCopy(activeBssid, desiredBssid);
+-      activeFreq = desiredFreq;
+-      activeChannel = desiredChannel;
+-      activeBwMhz = desiredBwMhz;
+       activeVdevType = kWmiVdevTypeStation;
+       configDirty = false;
+       enterState(AwdlState::CreatingVdev, nowMs);
+@@ -832,7 +826,10 @@ struct WifiAwdlBridge {
+       }
+       startRespSeen = false;
+       startRespStatus = 0;
+-      if (!sendVdevStart(io, activeFreq, activeChannel, activeBwMhz, false)) {
++      activeFreq = desiredFreq;
++      activeChannel = desiredChannel;
++      activeBwMhz = desiredBwMhz;
++      if (!sendVdevStart(io, activeFreq, activeChannel, activeBwMhz)) {
+         if (stepTimedOut(nowMs)) failBringup(AwdlState::TeardownBssPeer, nowMs);
+         return;
+       }
+@@ -906,18 +903,13 @@ struct WifiAwdlBridge {
+       if (peerHeard && rxFilterMask != kAwdlRxFilterAllRadios) syncRxFilter(io, true);
+       if (configDirty) {
+         configDirty = false;
+-        const bool macOrBssChanged = !macEquals(activeSelfMac, desiredSelfMac) || !macEquals(activeBssid, desiredBssid);
+-        if (macOrBssChanged) {
++        // The peer's rates are its association's, made for one band: a new channel needs a new link as a new address does,
++        // as in ath12k_mac_station_remove (mac.c), where a station leaves with vdev down, vdev stop and peer delete.
++        if (!macEquals(activeSelfMac, desiredSelfMac) || !macEquals(activeBssid, desiredBssid) ||
++            desiredFreq != activeFreq || desiredBwMhz != activeBwMhz) {
+           enterState(AwdlState::TeardownPeers, nowMs);
+           return;
+         }
+-        if (desiredFreq != activeFreq || desiredBwMhz != activeBwMhz) {
+-          activeFreq = desiredFreq;
+-          activeChannel = desiredChannel;
+-          activeBwMhz = desiredBwMhz;
+-          enterState(AwdlState::SwitchingDown, nowMs);
+-          return;
+-        }
+       }
+       // At most one WMI command per ladder turn so we never exhaust the 2-credit HTC endpoint.
+       bool wmiUsed = processPeerCommands(io);
+@@ -928,74 +920,6 @@ struct WifiAwdlBridge {
+       break;
+     }
+ 
+-    case AwdlState::SwitchingDown: {
+-      WmiWriter w;
+-      if (subStep == 0) {
+-        const uint32_t n = assocBuildVdevDown(w, wmiScratch, sizeof wmiScratch, kAwdlVdevId);
+-        if (!n || io.sendWmi(io.ctx, wmiScratch, n) != 1) {
+-          if (stepTimedOut(nowMs)) enterState(AwdlState::TeardownPeers, nowMs);
+-          return;
+-        }
+-        vdevUp = false;
+-        stats.vdev_up = 0;
+-        subStep = 1;
+-        stateEnteredMs = nowMs;
+-        return;
+-      }
+-      stopEvtSeen = false;
+-      const uint32_t n = assocBuildVdevStop(w, wmiScratch, sizeof wmiScratch, kAwdlVdevId);
+-      if (!n || io.sendWmi(io.ctx, wmiScratch, n) != 1) {
+-        if (stepTimedOut(nowMs)) enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      enterState(AwdlState::WaitingSwitchStop, nowMs);
+-      break;
+-    }
+-
+-    case AwdlState::WaitingSwitchStop: {
+-      if (!stopEvtSeen) {
+-        if (!stepTimedOut(nowMs)) return;
+-        enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      startRespSeen = false;
+-      startRespStatus = 0;
+-      if (!sendVdevStart(io, activeFreq, activeChannel, activeBwMhz, false)) {
+-        if (stepTimedOut(nowMs)) enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      vdevStopConfirmed = false;
+-      ++stats.vdev_restarts;
+-      enterState(AwdlState::WaitingSwitchStart, nowMs);
+-      break;
+-    }
+-
+-    case AwdlState::WaitingSwitchStart: {
+-      if (!startRespSeen) {
+-        if (!stepTimedOut(nowMs)) return;
+-        stats.last_start_status = kAwdlTxReasonTimeout;
+-        enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      stats.last_start_status = startRespStatus;
+-      if (startRespStatus != kWmiVdevStartOk) {
+-        enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      WmiWriter w;
+-      const uint32_t n = assocBuildVdevUp(w, wmiScratch, sizeof wmiScratch, kAwdlVdevId, 1u, activeBssid);
+-      if (!n || io.sendWmi(io.ctx, wmiScratch, n) != 1) {
+-        if (stepTimedOut(nowMs)) enterState(AwdlState::TeardownPeers, nowMs);
+-        return;
+-      }
+-      vdevUp = true;
+-      stats.vdev_up = 1;
+-      stats.freq_mhz = activeFreq;
+-      enterState(AwdlState::Running, nowMs);
+-      if (io.onChannelChanged) io.onChannelChanged(io.ctx, activeFreq, activeChannel, activeBwMhz);
+-      break;
+-    }
+-
+     case AwdlState::TeardownPeers: {
+       enterState(AwdlState::TeardownVdevStop, nowMs);
+       break;
+@@ -1278,7 +1202,7 @@ struct WifiAwdlBridge {
+     return true;
+   }
+ 
+-  bool sendVdevStart(const AwdlBridgeIo &io, uint32_t freqMhz, uint8_t ch, uint8_t bwMhz, bool restart)
++  bool sendVdevStart(const AwdlBridgeIo &io, uint32_t freqMhz, uint8_t ch, uint8_t bwMhz)
+   {
+     VdevStart st;
+     st.vdevId = kAwdlVdevId;
+@@ -1306,7 +1230,7 @@ struct WifiAwdlBridge {
+       st.allowHt = true;
+     }
+     WmiWriter w;
+-    const uint32_t n = assocBuildVdevStartEx(w, wmiScratch, sizeof wmiScratch, st, restart);
++    const uint32_t n = assocBuildVdevStart(w, wmiScratch, sizeof wmiScratch, st);
+     return n && io.sendWmi(io.ctx, wmiScratch, n) == 1;
+   }
+ 
+diff --git a/drivers/soc/wifi/Sm8750Wifi/WifiHw.h b/drivers/soc/wifi/Sm8750Wifi/WifiHw.h
+index ff1463b72..93958500d 100644
+--- a/drivers/soc/wifi/Sm8750Wifi/WifiHw.h
++++ b/drivers/soc/wifi/Sm8750Wifi/WifiHw.h
+@@ -812,7 +812,7 @@ constexpr uint32_t kWmiStatsEventWords = 11, kWmiPdevStatsWords = 44, kWmiPdevSt
+ // command or event (the group in bits 23:12, the first of a group is 1), the tags are positions in the firmware's tag list. No
+ // code, comment or table of that tree is here.
+ enum WmiStaCommand : uint32_t {
+-  kWmiCmdVdevStart = 0x05003, kWmiCmdVdevRestart = 0x05004, kWmiCmdVdevUp = 0x05005, kWmiCmdVdevStop = 0x05006,
++  kWmiCmdVdevStart = 0x05003, kWmiCmdVdevUp = 0x05005, kWmiCmdVdevStop = 0x05006,
+   kWmiCmdVdevDown = 0x05007, kWmiCmdVdevSetParam = 0x05008, kWmiCmdVdevInstallKey = 0x05009, kWmiCmdPeerCreate = 0x06001,
+   kWmiCmdPeerDelete = 0x06002, kWmiCmdPeerFlushTids = 0x06003, kWmiCmdPeerSetParam = 0x06004, kWmiCmdPeerAssoc = 0x06005,
+   kWmiCmdMgmtTxSend = 0x07008, kWmiCmdStaPowersaveMode = 0x09001,
+diff --git a/drivers/soc/wifi/Sm8750Wifi/tests/awdl_bridge_host.cpp b/drivers/soc/wifi/Sm8750Wifi/tests/awdl_bridge_host.cpp
+index 51f9a3171..b454ab785 100644
+--- a/drivers/soc/wifi/Sm8750Wifi/tests/awdl_bridge_host.cpp
++++ b/drivers/soc/wifi/Sm8750Wifi/tests/awdl_bridge_host.cpp
+@@ -1,5 +1,5 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+-// Host tests (ASan+UBSan) for WifiAwdlBridge STA-mode AWDL VDEV bringup, channel switch,
++// Host tests (ASan+UBSan) for WifiAwdlBridge STA-mode AWDL VDEV bringup, channel change,
+ // periodic PSF/MIF template stamping (including full 2048 B MIF), WMI Data TX,
+ // per-radio HTT RX filter management, send-state timeout guards, and deterministic teardown.
+ #include <cassert>
+@@ -317,16 +317,6 @@ static void testFullLifecycleAndData()
+     assert(!bridge->onWmiEvent(kWmiEvtPeerStaKickout, ev + kWmiCmdHeaderBytes, elen - kWmiCmdHeaderBytes, t * 1000, &io));
+   }
+ 
+-  // Channel switch 149 -> 44 (5220 MHz) via VDEV_DOWN -> VDEV_STOP -> START -> UP.
+-  cfg.master_channel = 44;
+-  bridge->setDesiredConfig(cfg);
+-  stepUntil(AwdlState::WaitingSwitchStop, 6);
+-  feedVdevStopped(*bridge, kAwdlVdevId, t * 1000);
+-  stepUntil(AwdlState::WaitingSwitchStart, 4);
+-  feedVdevStartResp(*bridge, kAwdlVdevId, 0, t * 1000);
+-  stepUntil(AwdlState::Running, 4);
+-  assert(bridge->state == AwdlState::Running && bridge->activeFreq == 5220u && radio.chanChanges == 2u);
+-
+   // Deterministic teardown: PeerFlushTids -> PeerDelete -> UNMAP + DELETE_RESP -> VDEV_DELETE.
+   bridge->beginShutdown(++t);
+   stepUntil(AwdlState::WaitingTeardownStop, 6);
+@@ -672,18 +662,13 @@ static void testAuditSafetyGuards()
+   tick();
+   assert(bridge->mgmtSlots[kAwdlActionSlotCount + 1].descId == 0xc001u);
+ 
+-  // WaitingSwitchStart timeout enters TeardownPeers (never Running); VDEV_STOPPED reclaims all orphaned slots.
++  // A new channel takes the link down first; VDEV_STOPPED reclaims all slots, orphaned slot 1 and the data slots too.
+   cfg.master_channel = 44;
+   bridge->setDesiredConfig(cfg);
+-  for (int i = 0; i < 6 && bridge->state != AwdlState::WaitingSwitchStop; ++i) tick();
+-  assert(bridge->state == AwdlState::WaitingSwitchStop);
++  for (int i = 0; i < 6 && bridge->state != AwdlState::WaitingTeardownStop; ++i) tick();
++  assert(bridge->state == AwdlState::WaitingTeardownStop);
+   feedVdevStopped(*bridge, kAwdlVdevId, t * 1000);
+-  // Confirmed VDEV_STOPPED reclaimed ALL slots (including orphaned slot 1 and data slots)!
+   for (uint32_t i = 0; i < kAwdlMgmtBufCount; ++i) assert(!bridge->mgmtSlots[i].busy && !bridge->mgmtSlots[i].orphaned);
+-  tick();
+-  assert(bridge->state == AwdlState::WaitingSwitchStart);
+-  tick(kAwdlStepTimeoutMs);
+-  assert(bridge->state == AwdlState::TeardownPeers);
+ 
+   delete bridge;
+   std::free(mem);
+@@ -736,6 +721,104 @@ static void testChannelFollowsTheSchedule()
+   assert(!bridge->configDirty);
+ }
+ 
++// The firmware picks a peer's rates from its last association: each start of the vdev needs one for the channel it starts on
++// before the vdev comes up.
++static void testChannelChangeAssociatesThePeerAgain()
++{
++  const uint32_t memBytes = 256 * 1024;
++  uint8_t *mem = static_cast<uint8_t *>(std::aligned_alloc(4096, memBytes));
++  std::memset(mem, 0, memBytes);
++  Arena arena;
++  arenaInit(arena, mem, 0x98000000ull, memBytes);
++  auto bridge = std::make_unique<WifiAwdlBridge>();
++  HttRx htt;
++  MockRadio radio;
++  AwdlBridgeIo io{&radio, MockRadio::sendWmi, MockRadio::onChan,
++                  MockRadio::onPeer, nullptr, nullptr, MockRadio::setRxFilter};
++  assert(bridge->initDma(arena));
++  bridge->setRadioReady(true, 2, 0);
++
++  uint64_t t = 1000;
++  size_t answered = 0;
++  uint32_t freq = 0, startMode = 0, peerMode = 0, ups = 0;
++  const auto turn = [&] {
++    ++t;
++    bridge->step(io, t, t * 1000, &htt);
++    for (; answered < radio.wmiCmds.size(); ++answered) {
++      const std::vector<uint8_t> &cmd = radio.wmiPayloads[answered];
++      const uint8_t *body = cmd.data() + 4;
++      const uint32_t bytes = uint32_t(cmd.size()) - 4;
++      uint32_t size = 0;
++      switch (radio.wmiCmds[answered]) {
++      case kWmiCmdPeerCreate: pushHttPeer(htt, false, kAwdlVdevId, 10, 0x100, 0x3, kAwdlDefaultBssid); break;
++      case kWmiCmdVdevStart: {
++        const uint8_t *channel = wmiFind(body, bytes, kWmiTagChannel, &size);
++        assert(channel);
++        freq = wmiGet(channel, 0);
++        startMode = wmiGet(channel, 3) & kWmiChanInfoModeMask;
++        peerMode = ~0u;
++        feedVdevStartResp(*bridge, kAwdlVdevId, 0, t * 1000);
++        break;
++      }
++      case kWmiCmdPeerAssoc: {
++        const uint8_t *assoc = wmiFind(body, bytes, kWmiTagPeerAssocCmd, &size);
++        assert(assoc);
++        peerMode = wmiGet(assoc, 14);
++        break;
++      }
++      case kWmiCmdVdevUp:
++        assert(peerMode == startMode);
++        ++ups;
++        break;
++      case kWmiCmdVdevStop: feedVdevStopped(*bridge, kAwdlVdevId, t * 1000); break;
++      case kWmiCmdPeerDelete:
++        pushHttPeer(htt, true, kAwdlVdevId, 10, 0, 0, kAwdlDefaultBssid);
++        feedPeerDeleteResp(*bridge, kAwdlVdevId, kAwdlDefaultBssid, t * 1000);
++        break;
++      case kWmiCmdVdevDelete: feedVdevDeleteResp(*bridge, kAwdlVdevId, t * 1000); break;
++      }
++    }
++  };
++  const auto runUntilUpOn = [&](uint32_t wanted) {
++    for (int i = 0; i < 80 && !(bridge->rxActive() && bridge->stats.freq_mhz == wanted); ++i) turn();
++    assert(bridge->rxActive() && bridge->stats.freq_mhz == wanted && freq == wanted);
++  };
++
++  const uint8_t selfMac[6] = {0x02, 0x81, 0x82, 0x83, 0x84, 0x85};
++  sm8750_wifi_awdl_config cfg{};
++  cfg.enabled = 1;
++  cfg.master_channel = 6;
++  cfg.secondary_channel = 149;
++  macCopy(cfg.self_mac, selfMac);
++  bridge->setStationFreq(5825);
++  bridge->setDesiredConfig(cfg);
++  runUntilUpOn(2437);
++  // A transfer moves the schedule to 149, and its end back to 6.
++  cfg.slot_count = 16;
++  for (unsigned i = 0; i < 16; ++i) cfg.slots[i] = i < 12 ? 149 : 6;
++  bridge->setDesiredConfig(cfg);
++  runUntilUpOn(5745);
++  cfg.slot_count = 0;
++  bridge->setDesiredConfig(cfg);
++  runUntilUpOn(2437);
++  assert(ups == 3u && radio.chanChanges == 3u && bridge->stats.teardowns == 2u);
++
++  // A schedule that comes while the link is still being made costs no second one.
++  cfg.enabled = 0;
++  bridge->setDesiredConfig(cfg);
++  for (int i = 0; i < 80 && bridge->state != AwdlState::Off; ++i) turn();
++  cfg.enabled = 1;
++  bridge->setDesiredConfig(cfg);
++  turn();
++  assert(bridge->state == AwdlState::CreatingVdev);
++  for (unsigned i = 0; i < 16; ++i) cfg.slots[i] = 149;
++  cfg.slot_count = 16;
++  bridge->setDesiredConfig(cfg);
++  runUntilUpOn(5745);
++  assert(ups == 4u && radio.chanChanges == 4u && bridge->stats.teardowns == 3u);
++  std::free(mem);
++}
++
+ static void testMifTemplateSchedule()
+ {
+   const uint32_t memBytes = 256 * 1024;
+@@ -1092,6 +1175,7 @@ int main()
+   testTwoCreditHtcBudget();
+   testAuditSafetyGuards();
+   testChannelFollowsTheSchedule();
++  testChannelChangeAssociatesThePeerAgain();
+   testMifTemplateSchedule();
+   testUnicastNoAckRetryAndAmsduRx();
+   testQueuedFramesWithoutAVdev();
+diff --git a/drivers/soc/wifi/include/Sm8750WifiRadio.h b/drivers/soc/wifi/include/Sm8750WifiRadio.h
+index 70cfe413a..08a0b1b9d 100644
+--- a/drivers/soc/wifi/include/Sm8750WifiRadio.h
++++ b/drivers/soc/wifi/include/Sm8750WifiRadio.h
+@@ -66,7 +66,6 @@ struct sm8750_wifi_awdl_stats {
+   uint32_t freq_mhz;
+   uint32_t peers_active;
+   uint32_t hw_tsf_seen;
+-  uint32_t vdev_restarts;
+   uint32_t teardowns;
+   uint32_t last_start_status;
+   uint32_t tx_action_ok;
