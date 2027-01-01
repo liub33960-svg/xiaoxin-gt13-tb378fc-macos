@@ -124,6 +124,115 @@ enum TorchDriver {
     }
 }
 
+// MARK: - 2.5 短按电源键熄屏延迟深睡 (IOKit: Sm8750Policy PowerKeySleepDelaySec)
+
+enum PowerKeyDelayController {
+    static let prefKey = "ZhiyuControlPowerKeyDelaySec"
+    static let options: [(title: String, sec: Int)] = [
+        ("关闭（按电源键立刻深睡）", 0),
+        ("30 秒后深睡", 30),
+        ("1 分钟后深睡", 60),
+        ("3 分钟后深睡", 180),
+        ("5 分钟后深睡", 300),
+        ("10 分钟后深睡", 600),
+    ]
+
+    private static var notifyPort: IONotificationPortRef?
+    private static var interestNotif: io_object_t = 0
+    private static var lastHandledReq: UInt32 = 0
+
+    private static func findService() -> io_service_t {
+        IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("Sm8750Policy"))
+    }
+
+    static func readDisplaySleepReq() -> UInt32 {
+        let svc = findService()
+        guard svc != 0 else { return 0 }
+        defer { IOObjectRelease(svc) }
+        guard let ref = IORegistryEntryCreateCFProperty(svc, "PowerKeyDisplaySleepReq" as CFString, kCFAllocatorDefault, 0),
+              let num = ref.takeRetainedValue() as? NSNumber else {
+            return 0
+        }
+        return num.uint32Value
+    }
+
+    static func setHandlerReady(_ ready: Bool) {
+        let svc = findService()
+        guard svc != 0 else { return }
+        defer { IOObjectRelease(svc) }
+        let dict: [String: Any] = ["PowerKeyDisplaySleepHandler": ready]
+        _ = IORegistryEntrySetCFProperties(svc, dict as CFDictionary)
+    }
+
+    static func triggerDisplaySleepNow() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        task.arguments = ["displaysleepnow"]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        try? task.run()
+    }
+
+    static func startListening() {
+        let svc = findService()
+        guard svc != 0 else { return }
+        defer { IOObjectRelease(svc) }
+        lastHandledReq = readDisplaySleepReq()
+        setHandlerReady(true)
+
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        notifyPort = port
+        let src = IONotificationPortGetRunLoopSource(port).takeUnretainedValue()
+        CFRunLoopAddSource(CFRunLoopGetMain(), src, .defaultMode)
+
+        let cb: IOServiceInterestCallback = { _, _, _, _ in
+            let req = PowerKeyDelayController.readDisplaySleepReq()
+            if req != 0 && req != PowerKeyDelayController.lastHandledReq {
+                PowerKeyDelayController.lastHandledReq = req
+                PowerKeyDelayController.triggerDisplaySleepNow()
+            }
+        }
+        _ = IOServiceAddInterestNotification(port, svc, kIOGeneralInterest, cb, nil, &interestNotif)
+    }
+
+    static func stopListening() {
+        setHandlerReady(false)
+        if interestNotif != 0 {
+            IOObjectRelease(interestNotif)
+            interestNotif = 0
+        }
+        if let port = notifyPort {
+            IONotificationPortDestroy(port)
+            notifyPort = nil
+        }
+    }
+
+    static func readSeconds() -> Int? {
+        let svc = findService()
+        guard svc != 0 else { return nil }
+        defer { IOObjectRelease(svc) }
+        guard let ref = IORegistryEntryCreateCFProperty(svc, "PowerKeySleepDelaySec" as CFString, kCFAllocatorDefault, 0),
+              let num = ref.takeRetainedValue() as? NSNumber else {
+            return nil
+        }
+        return num.intValue
+    }
+
+    static func setSeconds(_ sec: Int) -> kern_return_t {
+        let svc = findService()
+        guard svc != 0 else { return KERN_FAILURE }
+        defer { IOObjectRelease(svc) }
+        let dict: [String: Any] = ["PowerKeySleepDelaySec": NSNumber(value: max(0, min(3600, sec)))]
+        return IORegistryEntrySetCFProperties(svc, dict as CFDictionary)
+    }
+
+    static func shortLabel(for sec: Int) -> String {
+        if sec <= 0 { return "关闭（立刻深睡）" }
+        if sec % 60 == 0 { return "\(sec / 60) 分钟" }
+        return "\(sec) 秒"
+    }
+}
+
 // MARK: - 3. TF 卡状态只读读取 (IOKit: EldenSdhcDisk)
 
 enum SdhcReader {
@@ -445,6 +554,16 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
         if !KeyboardController.isAutoShowEnabled {
             _ = KeyboardController.applyEffectiveMode()
         }
+        // 恢复上次保存的双击亮屏延迟深睡秒数，并注册熄屏处理器
+        if UserDefaults.standard.object(forKey: PowerKeyDelayController.prefKey) != nil {
+            let savedSec = UserDefaults.standard.integer(forKey: PowerKeyDelayController.prefKey)
+            _ = PowerKeyDelayController.setSeconds(savedSec)
+        }
+        // 如果已开启开机自启，自动刷新 LaunchAgent 路径与 Aqua 会话配置（避免覆盖 App 后指向旧路径）
+        if FileManager.default.fileExists(atPath: launchAgentURL.path) {
+            writeLaunchAgentPlist()
+        }
+        PowerKeyDelayController.startListening()
 
         let dnc = DistributedNotificationCenter.default()
         dnc.addObserver(
@@ -567,6 +686,24 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
         kbdItem.state = kbdAuto ? .on : .off
         menu.addItem(kbdItem)
 
+        // 2.6 双击亮屏待机时长（短按电源键仅熄屏，超时自动进 s2idle 深睡）
+        if let delaySec = PowerKeyDelayController.readSeconds() {
+            let delaySub = NSMenu()
+            for opt in PowerKeyDelayController.options {
+                let mi = NSMenuItem(title: opt.title, action: #selector(selectPowerKeyDelay(_:)), keyEquivalent: "")
+                mi.target = self
+                mi.tag = opt.sec
+                mi.state = (opt.sec == delaySec) ? .on : .off
+                delaySub.addItem(mi)
+            }
+            let delayItem = NSMenuItem(
+                title: "双击亮屏：\(PowerKeyDelayController.shortLabel(for: delaySec))",
+                action: nil, keyEquivalent: ""
+            )
+            delayItem.submenu = delaySub
+            menu.addItem(delayItem)
+        }
+
         // 3. 后置手电筒（仅在驱动就绪时显示，不占多余宽度）
         if torch.available && torch.writable {
             let torchTitle = torch.lit ? "关闭手电筒" : "打开手电筒"
@@ -666,6 +803,17 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
         rebuildMenu()
     }
 
+    @objc private func selectPowerKeyDelay(_ sender: NSMenuItem) {
+        let sec = sender.tag
+        let kr = PowerKeyDelayController.setSeconds(sec)
+        if kr == KERN_SUCCESS {
+            UserDefaults.standard.set(sec, forKey: PowerKeyDelayController.prefKey)
+        } else {
+            NSSound.beep()
+        }
+        rebuildMenu()
+    }
+
     @objc private func toggleTorch() {
         let st = TorchDriver.readState()
         let kr = TorchDriver.setLit(!st.lit, ma: 100)
@@ -728,25 +876,35 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func writeLaunchAgentPlist() {
+        let dir = launchAgentURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let execPath = Bundle.main.executablePath ?? "/Applications/ZhiyuControl.app/Contents/MacOS/ZhiyuControl"
+        let plist: [String: Any] = [
+            "Label": launchAgentLabel,
+            "ProgramArguments": [execPath],
+            "RunAtLoad": true,
+            "KeepAlive": false,
+            "LimitLoadToSessionType": "Aqua",
+            "ProcessType": "Interactive",
+        ]
+        if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            try? data.write(to: launchAgentURL)
+        }
+    }
+
     @objc private func toggleLaunchAtLogin() {
         let fm = FileManager.default
         if fm.fileExists(atPath: launchAgentURL.path) {
             try? fm.removeItem(at: launchAgentURL)
         } else {
-            let dir = launchAgentURL.deletingLastPathComponent()
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let execPath = Bundle.main.executablePath ?? "/Applications/ZhiyuControl.app/Contents/MacOS/ZhiyuControl"
-            let plist: [String: Any] = [
-                "Label": launchAgentLabel,
-                "ProgramArguments": [execPath],
-                "RunAtLoad": true,
-                "KeepAlive": false
-            ]
-            if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
-                try? data.write(to: launchAgentURL)
-            }
+            writeLaunchAgentPlist()
         }
         rebuildMenu()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        PowerKeyDelayController.stopListening()
     }
 
     @objc private func quitApp() {

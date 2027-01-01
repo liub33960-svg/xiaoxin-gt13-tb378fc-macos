@@ -1,0 +1,245 @@
+--- a/third_party/sm8750/drivers/board/zhiyu/touch/Nt36536.cpp
++++ b/third_party/sm8750/drivers/board/zhiyu/touch/Nt36536.cpp
+@@ -32,6 +32,7 @@
+ #include <libkern/crypto/sha2.h>
+ #include "ZhiyuBoard.h"
+ #include "ZhiyuTouchWake.h"
++#include "DoubleTap.h"
+ #include "TouchRotation.h"
+ #include "TouchScreenHid.h"
+ #include "TouchDisplaySync.h"
+@@ -517,6 +518,15 @@
+     void *pendingSleepRef = nullptr;
+     volatile uint32_t stopping = 0, running = 0;
+     volatile uint32_t displayDark = 0, systemAsleep = 0;
++    bool doubleTapEnabled = false, listening = false;
++    uint32_t doubleTapWakes = 0;
++    DarkDoubleTap taps{};
++    bool parkBus() const {
++        return DarkDoubleTap::parkBus(
++            __atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE) != 0,
++            __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) != 0,
++            doubleTapEnabled, irqPin.live());
++    }
+     bool configured = false, wide = false, recoveryPending = false;
+     uint8_t bootFwVer = 0;
+     zhiyutouch::TouchWakeMachine wakeState{};
+@@ -1295,6 +1305,24 @@
+     for (unsigned i=0; i<65; ++i) sum+=frame[i];
+     if (sum) {
+         ++badChecksums;
++        return true;
++    }
++    if (listening || parkBus()) {
++        if (listening && __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) &&
++            !__atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE)) {
++            const uint64_t stamp = nowMs();
++            if (taps.frame(stamp, frame, wide, width, height)) {
++                if (IOPMrootDomain *root = getPMRootDomain()) {
++                    if (!__atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE) &&
++                        __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE)) {
++                        root->requestUserActive(this, "Zhiyu double tap");
++                        ++doubleTapWakes;
++                        setProperty("ZhiyuDoubleTapMs", stamp, 64);
++                        setProperty("ZhiyuDoubleTapWakes", uint64_t(doubleTapWakes), 32);
++                    }
++                }
++            }
++        }
+         return true;
+     }
+     if(penActive){
+@@ -1436,8 +1464,20 @@
+         }
+     } ops{this};
+ 
++    const bool park = parkBus();
++    const bool dark = !park && doubleTapEnabled && irqPin.live() &&
++                      __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) != 0;
++    if (dark != listening) {
++        listening = dark;
++        taps.reset(nowMs());
++        if (dark) {
++            releasePen();
++            cancelAllTouches();
++        }
++    }
++
+     if (recoveryPending) wakeState.requestRecovery();
+-    const uint32_t waitMs = wakeState.step(ops, shouldSleep(), irqPin.live());
++    const uint32_t waitMs = wakeState.step(ops, park, irqPin.live());
+     recoveryPending = wakeState.forceReload;
+     const bool asleepNow = wakeState.asleep();
+     if (asleepNow != publishedAsleep || wakeState.wakes != publishedWakes ||
+@@ -1470,7 +1510,7 @@
+     if (__atomic_load_n(&stopping, __ATOMIC_ACQUIRE) ||
+         sm8750irq::generation(event) != seen ||
+         nativeUuidLatch.hasPending() ||
+-        (!shouldSleep() && irqHwArmed() && irqPin.latched()) ||
++        (!parkBus() && irqHwArmed() && irqPin.latched()) ||
+         (injectEnabled && __atomic_load_n(&injectPending, __ATOMIC_ACQUIRE)))
+         return;
+     const uint32_t clampedMs = waitMs ? waitMs : 1u;
+@@ -1486,7 +1526,7 @@
+     if (__atomic_load_n(&stopping, __ATOMIC_ACQUIRE) ||
+         sm8750irq::generation(event) != seen ||
+         nativeUuidLatch.hasPending() ||
+-        (!shouldSleep() && irqHwArmed() && irqPin.latched()) ||
++        (!parkBus() && irqHwArmed() && irqPin.latched()) ||
+         (injectEnabled && __atomic_load_n(&injectPending, __ATOMIC_ACQUIRE))) {
+         clear_wait(current_thread(), THREAD_AWAKENED);
+         return;
+@@ -1683,6 +1723,12 @@
+         }
+     }
+     sleepNotifier = registerSleepWakeInterest(&ZhiyuTouchHID::sleepWakeEntry, this);
++    doubleTapEnabled = irqOk && watchingDisplay && sleepNotifier &&
++                       bootArgU32("zhiyu-double-tap", 0) == 1;
++    setProperty("ZhiyuDoubleTapEnabled", doubleTapEnabled);
++    setProperty("ZhiyuDoubleTapWakes", uint64_t(0), 32);
++    IOLog("ZhiyuTouch: double-tap display wake %s (zhiyu-double-tap)\n",
++          doubleTapEnabled ? "enabled" : "disabled");
+     if (!irqOk) {
+         IOLog("ZhiyuTouch: IRQ setup failed: %s; falling back to 2 ms polling\n", why);
+         // open() leaves the pin masked with raw-status latching enabled.
+--- a/third_party/sm8750/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp
++++ b/third_party/sm8750/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp
+@@ -235,6 +235,7 @@
+   bool start(IOService *provider) override;
+   void stop(IOService *provider) override;
+   IOReturn setPowerState(unsigned long state, IOService *whatDevice) override;
++  IOReturn setProperties(OSObject *properties) override;
+   IOReturn callPlatformFunction(const OSSymbol *functionName, bool waitForFunction, void *param1, void *param2, void *param3,
+                                 void *param4) override;
+   enum : uint32_t { kKeyboard = 1, kPower = 2, kLpm = 4, kRoot = 8, kService = 16, kDisplay = 32 };   // what woke the thread (log)
+@@ -265,6 +266,11 @@
+   IOLock *fUsbHoldLock = nullptr;
+   IOPMDriverAssertionID fUsbSleepHold = 0;
+   bool fPmJoined = false;
++  volatile uint32_t fPowerKeyDelaySec = 0;
++  volatile uint32_t fDisplaySleepReq = 0;
++  volatile uint32_t fDisplaySleepHandler = 0;
++  volatile uint64_t fDelayedSleepDeadlineMs = 0;
++  volatile uint64_t fDelayedSleepSetAtMs = 0;
+   uint32_t fPending = 0;
+   IOService *fKeyboard = nullptr, *fPowerSource = nullptr, *fGpu = nullptr;   // retained once found
+   // NativeGopDisplay (the panel's): retained once found, its messages listened to; one with sm8750-display-power-messages replaces
+@@ -377,6 +383,14 @@
+   sysctl_register_oid(&gOidLpm);
+   setProperty("sm8750-policy", gArgs.level, 32);
+   setProperty("sm8750-policy-usb-sleep-hold", kOSBooleanFalse);
++  uint32_t dtDefault = bootArg("zhiyu-double-tap", 0) == 1 ? 180u : 0u;
++  uint32_t initDelay = bootArg("sm8750-policy-powerkey-delay", dtDefault);
++  if (initDelay > 3600u) initDelay = 3600u;
++  __atomic_store_n(&fPowerKeyDelaySec, initDelay, __ATOMIC_RELEASE);
++  setProperty("PowerKeySleepDelaySec", uint64_t(initDelay), 32);
++  setProperty("PowerKeyDisplaySleepReq", uint64_t(0), 32);
++  setProperty("PowerKeyDisplaySleepHandler", kOSBooleanFalse);
++  note("power key: short-press display-only sleep delay = %u s (0 = instant s2idle; live-adjustable via PowerKeySleepDelaySec)", initDelay);
+   fPmJoined = sm8750power::join(this);
+   // The services watched: their appearance (now or later) is an event; ZhiyuKeyboard, the power source and NativeGopDisplay are also
+   // listened to (each change of theirs a message: no polling).
+@@ -666,17 +680,46 @@
+ 
+ IOReturn Sm8750Policy::setPowerState(unsigned long state, IOService *)
+ {
++  if (state == sm8750power::kOff) {
++    __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++  }
+   if (state == sm8750power::kOff && fConfig.act && fSleepOn && usbHostOrDpDockActive()) {
+     (void)syncUsbSleepHold(true);
+     const IOReturn cr = sm8750power::cancelSystemSleep("Sm8750Policy", "USB host or DP dock active");
+     note("system sleep vetoed in setPowerState(kOff): USB host / DP dock active (cancel r=%#x)", unsigned(cr));
+     kick(kRoot);
+   } else if (state == sm8750power::kOn) {
++    __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+     kick(kRoot);
+   }
+   return sm8750power::kAckNow;
+ }
+ 
++IOReturn Sm8750Policy::setProperties(OSObject *properties)
++{
++  OSDictionary *dict = OSDynamicCast(OSDictionary, properties);
++  if (!dict) return kIOReturnBadArgument;
++  bool handled = false;
++  if (OSNumber *num = OSDynamicCast(OSNumber, dict->getObject("PowerKeySleepDelaySec"))) {
++    uint32_t sec = num->unsigned32BitValue();
++    if (sec > 3600u) sec = 3600u;
++    __atomic_store_n(&fPowerKeyDelaySec, sec, __ATOMIC_RELEASE);
++    if (sec == 0) __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++    setProperty("PowerKeySleepDelaySec", uint64_t(sec), 32);
++    note("power key: PowerKeySleepDelaySec updated to %u s", sec);
++    kick(kDisplay);
++    handled = true;
++  }
++  if (OSBoolean *hb = OSDynamicCast(OSBoolean, dict->getObject("PowerKeyDisplaySleepHandler"))) {
++    const uint32_t on = hb->isTrue() ? 1u : 0u;
++    __atomic_store_n(&fDisplaySleepHandler, on, __ATOMIC_RELEASE);
++    setProperty("PowerKeyDisplaySleepHandler", on ? kOSBooleanTrue : kOSBooleanFalse);
++    note("power key: userspace display-sleep handler %s", on ? "registered" : "unregistered");
++    handled = true;
++  }
++  return handled ? kIOReturnSuccess : kIOReturnUnsupported;
++}
++
+ void Sm8750Policy::perform(const Actions &a, const Inputs &in, bool fromThread)
+ {
+   IOPMrootDomain *root = getPMRootDomain();
+@@ -698,11 +741,28 @@
+           note("root domain: downgraded kIOPMSleepNow to display-only sleep (USB host / DP dock active; %s)", x.why);
+           break;
+         }
++        if (x.value == kIOPMSleepNow && x.why && strcmp(x.why, "power key") == 0) {
++          const uint32_t delaySec = __atomic_load_n(&fPowerKeyDelaySec, __ATOMIC_ACQUIRE);
++          const bool hasHandler = __atomic_load_n(&fDisplaySleepHandler, __ATOMIC_ACQUIRE) != 0;
++          if (delaySec > 0 && hasHandler) {
++            const uint32_t req = __atomic_add_fetch(&fDisplaySleepReq, 1u, __ATOMIC_ACQ_REL);
++            setProperty("PowerKeyDisplaySleepReq", uint64_t(req), 32);
++            messageClients(kIOMessageServicePropertyChange, const_cast<char *>("PowerKeyDisplaySleepReq"));
++            const uint64_t tNow = nowMs();
++            __atomic_store_n(&fDelayedSleepSetAtMs, tNow, __ATOMIC_RELEASE);
++            __atomic_store_n(&fDelayedSleepDeadlineMs, tNow + uint64_t(delaySec) * 1000ULL, __ATOMIC_RELEASE);
++            kick(kDisplay);
++            note("root domain: power key -> display-only sleep req #%u, s2idle scheduled in %u s (double-tap wake active)", req, delaySec);
++            break;
++          }
++        }
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+         __atomic_add_fetch(&fRootSent, 1u, __ATOMIC_RELAXED);
+         if (fConfig.act && root) root->receivePowerNotification(x.value);
+         note("root domain: %s%s (%s)", would, rootName(x.value), x.why);
+         break;
+       case Kind::userActive:
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+         __atomic_add_fetch(&fUserActive, 1u, __ATOMIC_RELAXED);
+         if (fConfig.act && root) root->requestUserActive(this, x.why);
+         note("root domain: %s (%s): the display wakes", fConfig.act ? "user active requested" : "would request user active", x.why);
+@@ -871,6 +931,27 @@
+     const bool usbHold = syncUsbSleepHold();
+     tick = fEngine.tickMs(in);
+     if (usbHold && (tick == 0 || tick > 3000u)) tick = 3000u;
++    const uint64_t sleepDl = __atomic_load_n(&fDelayedSleepDeadlineMs, __ATOMIC_ACQUIRE);
++    if (sleepDl != 0) {
++      const uint64_t armedAt = __atomic_load_n(&fDelayedSleepSetAtMs, __ATOMIC_ACQUIRE);
++      if (in.screen == Screen::on && now >= armedAt + 2500ULL) {
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++        note("power key: display woke before delay expired; delayed s2idle cancelled");
++      } else if (now >= sleepDl) {
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++        if (fConfig.act && !usbHold) {
++          if (IOPMrootDomain *root = getPMRootDomain()) {
++            __atomic_add_fetch(&fRootSent, 1u, __ATOMIC_RELAXED);
++            root->receivePowerNotification(kIOPMSleepNow);
++            note("root domain: power-key delay expired -> entering s2idle sleep");
++          }
++        }
++      } else {
++        const uint64_t rem64 = sleepDl - now;
++        const uint32_t rem = rem64 > 5000ULL ? 5000u : (rem64 < 500ULL ? 500u : uint32_t(rem64));
++        if (tick == 0 || rem < tick) tick = rem;
++      }
++    }
+     if (fEngine.tickWhy(in) == Engine::Tick::displayPoll && !fConfig.displayTick && !fDisplayPollLogged) {
+       fDisplayPollLogged = true;   // once a boot
+       note("keyboard wake: NativeGopDisplay sends no display-power messages (%s): its sm8750-display-power is read every %u ms while "

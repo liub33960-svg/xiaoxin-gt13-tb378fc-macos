@@ -21,8 +21,8 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 `v5.60` 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
-| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden`）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复；`source/` 已开放 `1.0.0-source-open` 纯源码 |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v5.62`** 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
+| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden` / PR #115 双击亮屏）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复；`source/` 已开放 `1.0.1-v562-source-open` 纯源码 |
 
 ---
 
@@ -37,7 +37,7 @@
 | **系统与启动** | 原生 macOS 27.3（`26C62`）独立冷启 + 128 GiB APFS | **已验证** | 阶段三基线已固化验证；15~16 秒串口就绪（加入 B 槽 Stage 0 选单含倒计时后约 24.7 秒）、约 55 秒拉起完整桌面（Dock/Finder），储存空间显示 136 GB（128 GiB 十进制换算）；**固定保持 27.3 (26C62)，不升 27.3.1** |
 | **双系统共存** | macOS 27.3 ↔ 原厂 ZUXOS 双系统互切 | **已验证** | 基线 Fastboot A/B 切槽往返实测通过，原厂安卓完好无损（2026-12-30 新增的免电脑 B 槽液态玻璃开机选单见下表「待复核」栏） |
 | **显示与图形** | 3504×2190 内屏（默认 120 Hz，DFPS 支持 144 Hz）+ Adreno 830 GPU + VPU 3.5 硬解 | **已验证** | 双 AW99706 背光正常，GPU `stage 15 (running)`（1100 MHz DCVS/ACD），实测 4K 10-bit HEVC 硬解输出；白底黑字红拖影已破案（关夜览+原彩消失），高刷滑动卡顿已精确定位并向 `TurnipMetal#60` 反馈（详见「已知问题」栏） |
-| **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），实测脱离电脑独立 PIN / 手势锁屏解锁 |
+| **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID + **双击亮屏（`v5.62`）** | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），支持脱离电脑独立 PIN / 手势锁屏解锁；`v5.62` 移植 Y700 PR #115 纯内核双击亮屏（`zhiyu-double-tap=1`）并联动 `Sm8750Policy` 可调短按电源键熄屏延迟深睡（默认 3 分钟），超时自动进真 `s2idle` 深睡 |
 | **基础无线连接** | Wi-Fi 7（WCN7860）+ 蓝牙 5.4 基础连接 | **已验证** | 基线可正常连接 Wi-Fi 与蓝牙（阶段四 v5/v5.1 Wi-Fi 稳态与 AirDrop 改进见下表「待复核」栏） |
 | **基础电源与休眠** | 基础充电、休眠唤醒与防睡死补丁（`3d363530`） | **已验证** | 基线充电、休眠与唤醒正常，已合入 SCM 防睡死补丁（80% 限充 / 纯旁路供电与低电量 607 MHz 见下表「待复核」栏） |
 | **音频播放与手电筒** | 内置四扬声器外放（`v5.60` 含音量曲线与四向声道）+ 后置闪光灯 / 手电筒（`Sm8750Torch`） | **已验证** | 核实 4 颗 `AW88480` 功放 106 寄存器仅 `0x07`（TDM slot）不同且横屏实测 L/R 映射正确（`slot 0/2` 左、`slot 1/3` 右）；合入 `OutputVolume.h`、`SpeakerRoute.h` 与 `Sm8750Torch`（借自 [`VoidDel`](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) / [`UniXNU`](https://github.com/lenzhang/UniXNU-xiaomipad8pro)，PM8550 通道 `<1 4>` 掩码 `0x09`，上限 `200 mA`），实机 `zhiyu-torch on 100 3` 亮灯与自动熄灭通过 |
@@ -74,7 +74,7 @@
 | **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
 | **Photo Booth 实时预览** | **已解决（2026-12-31 用户实测确认正常）**；原黑屏系 `TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` 返回 `0` 而非 `0x17`，现已不再复现 |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
-| **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`ZhiyuControl.app`](./source/ZhiyuControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 8 项高频开关） |
+| **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`ZhiyuControl.app`](./source/ZhiyuControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 10 项高频开关：刷新率、旋屏锁、虚拟键盘开关含锁屏保护、双击亮屏待机时长调节、手电筒、限充/旁路、Wi-Fi 低延迟、AirPlay 扩展屏、TF 状态、一键切安卓） |
 | **后置摄像头自动对焦（AF）** | 当前为定焦，近拍文档微虚；原厂 DTBO 已有 VCM 供电与节点，待接入 CDAF |
 | **一加 `v1.1.0` / Y700 `v1.0.2-elden` 其余未合入特性** | 本次仅精选合入核心驱动修复；**尚未合入** `TurnipMetal 1.1.0` 重编、快充重启不掉 5W、蓝牙休眠 FIFO 修复、XProtect/实况文本恢复、4K120 DSC 等（均列为待评估项） |
 | **官方磁吸键盘 / 原装手写笔** | 暂未适配（实测环境无对应配件，跳过） |
@@ -199,6 +199,31 @@
 ## 更新日志
 
 > **记录规范**：每一项更新（含今日与此前所有阶段）均按「**来源标签 + 问题（具体现象与根因）→ 解决（方法）→ 更新（结果与验证状态）**」如实说明，绝不把借自上游的内容写成原创。
+
+### 2027-01-01 午（`v5.61 ~ v5.62`：移植 Y700 PR #115 双击亮屏 + 短按电源键可调延迟深睡 + `ZhiyuControl.app` 升级至 10 项功能）
+
+1. **【借自 `chenyuhao0628/legion-y700-gen4-macos` PR #115】`NT36526E` 纯内核双击亮屏（`v5.61`）**
+   - **问题（现象与根因）**：平板熄屏后只能摸实体电源键亮屏，缺少移动端常用的双击唤醒体验。
+   - **解决（方法）**：移植 `DoubleTap.h` 至 `ZhiyuTouch`（`Nt36536.cpp`，补丁见 [`source/patches/v562-dt2w-powerkey-delay.patch`](./source/patches/v562-dt2w-powerkey-delay.patch) 与 [`DoubleTap.h`](./source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h)），通过 `boot-args` 加入 `zhiyu-double-tap=1` 启用（默认关闭）；内屏熄灭且整机未深睡时保留触控 IRQ/SPI，校验帧后识别单指双击并调用 `IOPMrootDomain::requestUserActive`，整机 `s2idle` 深睡仍完全断电。主机 ASan+UBSan 单测通过。
+   - **更新（结果与验证状态）**：与 `v5.60` 全套底座合并，去 `zhiyu-reset-to=bootloader` 后 `boot-args` 仅 `865` B，实机验证 `ZhiyuTouch: double-tap display wake enabled` —— **已验证**。
+
+2. **【小新 GT13 独有整合】短按电源键可调熄屏延迟深睡 + `ZhiyuControl.app` 实时调节 / 锁屏键盘与自启修复（`v5.62`）**
+   - **问题（现象与根因）**：① `Sm8750Policy` 原逻辑在短按电源键时立刻下发 `kIOPMSleepNow` 进 `s2idle` 深睡（触控断电），导致按电源键后无法双击亮屏；② macOS 27 ARM64 下 `IODisplayWrangler` 的 `IORequestIdle` 不再触发熄屏，实际需由用户态调用 WindowServer 的 `_SLSDisplayManagerRequestDisplaysIdle`（即无 sudo 的 `/usr/bin/pmset displaysleepnow`）；③ 关闭 `ZhiyuControl` 的「键盘自动弹出」后锁屏界面也无法弹出键盘输密码；④ 覆盖更新 `ZhiyuControl.app` 时旧 `LaunchAgent` 路径失效导致开机未自启。
+   - **解决（方法）**：
+     - **`Sm8750Policy.cpp`**：新增可热调属性 `PowerKeySleepDelaySec`（默认 `180` s = 3 分钟，范围 `0..3600`）与 `PowerKeyDisplaySleepHandler` / `PowerKeyDisplaySleepReq` 握手：短按电源键通知用户态立刻熄屏并启动内核延迟深睡倒计时；倒计时内双击/按键亮屏自动取消深睡，超时无人触碰内核自动下发 `kIOPMSleepNow` 进入真 `s2idle` 深睡；若 `ZhiyuControl` 未运行则自动回退原版立刻深睡；
+     - **`ZhiyuControl.app`**（源码见 [`source/ZhiyuControl/`](./source/ZhiyuControl/)）：新增「**双击亮屏：`关闭 / 30 秒 / 1 / 3 / 5 / 10 分钟`**」实时子菜单（免密码、无需终端热生效）；监听 `com.apple.screenIsLocked` / `screenIsUnlocked` 在锁屏时自动临时恢复弹键盘输密码、解锁后还原偏好；启动时自动刷新 `LaunchAgent` 路径并补齐 `Aqua` 会话配置。
+   - **更新（结果与验证状态）**：已正式固化至活动槽 **`boot_a`**（AVB `SHA256_RSA4096`，SHA-256 `f0c5845fe47adbb63e1604b2c071a39352d09119a1078766c41669c3af677199`，余量 `920 KiB`）；实机串口完整验证「3 次 30 秒内双击亮屏自动取消深睡 + 第 4 次满 30 秒自动 `entering s2idle sleep`（`CPUs down to ss3` + `UFS Hibern8` + `RPMh cxsd/ddr`）」与独立冷启全绿 —— **已验证**。
+
+#### 双击亮屏 & `ZhiyuControl.app` 使用说明
+1. **内核侧**：构建内核时合入 [`source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h`](./source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h) 与 [`source/patches/v562-dt2w-powerkey-delay.patch`](./source/patches/v562-dt2w-powerkey-delay.patch)，并在 `boot-args` 中加入 `zhiyu-double-tap=1`（默认短按电源键延迟 `180` 秒深睡，也可不改参数在菜单栏随时改）。
+2. **用户态安装与开机自启**：
+   - 在平板或 ARM64 Mac 上进入 [`source/ZhiyuControl/`](./source/ZhiyuControl/) 执行 `bash build_zhiyu_control.sh` 编译 `ZhiyuControl.app`（或直接解压 Release 附带的 `ZhiyuControl.app.zip`）；
+   - 将 `ZhiyuControl.app` 拖入 **`/Applications/`（应用程序）** 并双击运行；
+   - 打开 **系统设置 → 通用 → 登录项与扩展 → 「登录时打开」点 `+` → 选中 `/Applications/ZhiyuControl.app`**（原生登录项 100% 稳定自启）。
+3. **日常使用**：
+   - 点击菜单栏图标 → **「双击亮屏：3 分钟」**，随时免密码切换 `关闭（按电源键立刻深睡） / 30 秒 / 1 分钟 / 3 分钟 / 5 分钟 / 10 分钟`；
+   - 开启后：**短按电源键立刻熄屏 → 设定时间内快速双击屏幕秒亮屏 → 超时无人触碰自动进真 `s2idle` 深睡省电**；
+   - 勾选/取消 **「键盘自动弹出」** 可控制日常点输入框是否自动弹软键盘，**锁屏输密码时会自动临时弹出，解锁后自动恢复你的设置**。
 
 ### 2027-01-01（`v5.51 ~ v5.60` / Release `v1.2.0`：TurnipMetal v1.2.0 全核心、AWDL 防断网、联想 HQ 电池遥测、`boot-args` 精简、串口降噪、`ZhiyuControl.app` 快捷开关）
 

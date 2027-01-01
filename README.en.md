@@ -21,8 +21,8 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 | **Device** | Xiaoxin Pad Pro GT 13 (`TB378FC`, 12 GB + 256 GB) |
 | **SoC** | Qualcomm Snapdragon 8 Elite (`SM8750P`) |
 | **macOS** | macOS 27.3 (`26C62`), 128 GiB APFS logical volume (**intentionally staying on 27.3 (26C62), not upgrading to macOS 27.3.1** to avoid rebuilding the 128 GiB system volume) |
-| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; active slot `boot_a` runs `v5.60` dual-boot menu, with `boot_b` and offline `boot_a_278.img` / `boot_b.img` backups retained) |
-| **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); selectively backports fixes from Y700 Gen 4, OnePlus Pad 2 Pro (`v1.2.0`), `TurnipMetal` (`v1.2.0` 4-part core), and `VoidDel`; `source/` publishes `1.0.0-source-open` |
+| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; active slot `boot_a` runs **`v5.62`** dual-boot menu, with `boot_b` and offline `boot_a_278.img` / `boot_b.img` backups retained) |
+| **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); selectively backports fixes from Y700 Gen 4 (incl. PR #115 double-tap wake), OnePlus Pad 2 Pro (`v1.2.0`), `TurnipMetal` (`v1.2.0` 4-part core), and `VoidDel`; `source/` publishes `1.0.1-v562-source-open` |
 
 ---
 
@@ -72,7 +72,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 | **Refresh-Rate Switching Edge Cases** | `v5.3` removed the erroneous VRR-range patch and restored fixed timing (`min = max = 0x2222222`), resolving the prior 144 Hz crash (verified via `ZhiyuRefresh` at 144 Hz without crashing). Long-term edge cases when switching modes directly in System Settings remain pending review; default `120 Hz` is recommended. |
 | **Photo Booth Live Preview** | **Resolved (confirmed working on device, 2026-12-31)**; previously black due to `TurnipMetal` `Texture.mm` returning `0` instead of `0x17` for `MTLTextureUsageUnknown` |
 | **Apple Universal Control** | Blocked by non-Apple hardware attestation / IDS trust (worked around via `Deskflow v1.27.0` above). |
-| **Auto-Rotation Orientation Lock UI** | **Resolved**: integrated into user-space [`ZhiyuControl.app`](./source/ZhiyuControl/) (`SIGSTOP`/`SIGCONT` toggle, alongside 8 quick controls). |
+| **Auto-Rotation Orientation Lock UI** | **Resolved**: integrated into user-space [`ZhiyuControl.app`](./source/ZhiyuControl/) (`SIGSTOP`/`SIGCONT` toggle, alongside 10 quick controls incl. double-tap wake delay & lock-screen keyboard guard). |
 | **Rear Camera Auto-Focus (AF)** | Fixed focus at present; VCM actuator node exists in stock DTBO, CDAF not yet integrated. |
 | **Remaining Unmerged Upstream Features (OnePlus `v1.1.0` / Y700 `v1.0.2-elden`)** | Not yet merged: `TurnipMetal 1.1.0` rebuild, fast-charge reboot retention (no 5 W drop), Bluetooth sleep FIFO fix, XProtect/Live Text restoration, 4K120 DSC, etc. |
 | **Official Pogo Keyboard / Stylus** | Not adapted (accessories not owned / skipped). |
@@ -178,6 +178,15 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 ## Changelog
 
 > **Format Standard**: Every update explicitly documents its **origin tag** (TB378FC-exclusive vs. upstream source), **Problem (symptom & root cause)**, **Solution (method)**, and **Update (result & verification status: Verified / Pending Review)**.
+
+### 2027-01-01 (`v5.61 – v5.62`: Double-Tap Display Wake + Adjustable Power-Key Delayed `s2idle` + `ZhiyuControl.app` 10 Quick Controls)
+
+1. **[Backported from `chenyuhao0628/legion-y700-gen4-macos` PR #115] Pure-Kernel `NT36526E` Double-Tap Display Wake (`v5.61`)**
+   - Ported `DoubleTap.h` into `ZhiyuTouch` (`Nt36536.cpp`, opt-in via `zhiyu-double-tap=1`). Keeps touch IRQ/SPI active only while the display is off and the system is awake; full `s2idle` deep sleep still powers touch completely off.
+2. **[TB378FC-Exclusive] Adjustable Power-Key Display-Only Sleep Delay + `ZhiyuControl.app` (`v5.62`)**
+   - Added live-adjustable `PowerKeySleepDelaySec` (default `180s` = 3 min, `0..3600s`) and `PowerKeyDisplaySleepHandler` / `PowerKeyDisplaySleepReq` handshake to `Sm8750Policy.cpp`. Short-pressing Power triggers instant display-off via `/usr/bin/pmset displaysleepnow` (macOS 27 ARM64 `_SLSDisplayManagerRequestDisplaysIdle`), allowing double-tap wake during the window and automatically entering true `s2idle` (`CPUs down to ss3` + `UFS Hibern8`) when the timer expires. Falls back to instant `s2idle` if `ZhiyuControl` is closed.
+   - Updated [`ZhiyuControl.app`](./source/ZhiyuControl/) with a password-free live submenu (`Off / 30s / 1m / 3m / 5m / 10m`), lock-screen auto-popup protection for the virtual keyboard toggle, and LaunchAgent path auto-refresh.
+   - **How to use**: Apply [`source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h`](./source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h) + [`source/patches/v562-dt2w-powerkey-delay.patch`](./source/patches/v562-dt2w-powerkey-delay.patch), add `zhiyu-double-tap=1` to `boot-args`, copy `ZhiyuControl.app` to `/Applications/`, and add it under **System Settings → General → Login Items & Extensions → Open at Login**.
 
 ### 2027-01-01 (`v5.51 – v5.60` / Release `v1.2.0`: Full TurnipMetal v1.2.0 Core, AWDL Fix, Lenovo HQ Battery Telemetry, Lean `boot-args`, Quiet Serial, `ZhiyuControl.app`)
 
