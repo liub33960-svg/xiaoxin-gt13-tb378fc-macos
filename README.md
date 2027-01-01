@@ -198,7 +198,17 @@
 
 ## 更新日志
 
-> **记录规范**：每一项更新（含今日与此前所有阶段）均按「**来源标签 + 问题（具体现象与根因）→ 解决（方法）→ 更新（结果与验证状态）**」如实说明，绝不把借自上游的内容写成原创。
+> **记录规范**：每一项更新均按「**来源标签 + 问题 → 解决 → 结果**」如实说明，绝不把借自上游的内容写成原创。
+
+### 2027-01-01 晚（Release **`v1.2.3`**：纯 Mac 零 x86 升级 **`macOS 27.3.1 (26C91)`** + 控制中心 Bento UI + 居中圆角方框双系统选单）
+
+1. **【纯 Mac 原生构建工具链】[`source/foxshuoInstaller/`](./source/foxshuoInstaller/)**：无需 x86 电脑、KVM 或 Docker，在 Apple Silicon Mac 上通过原生 `hdiutil` + `diskutil apfs` + `fsck_apfs` 完成 128 GiB `macOS 27.3.1 (26C91)` 系统盘、18 个 TB378FC KEXT 与 `96.00 MiB` AVB 双系统引导镜像全流程构建与固化。
+2. **【全新控制中心 UI】[`source/foxshuoControl/`](./source/foxshuoControl/)（`v1.2.3`）**：升级为原生 SwiftUI + 毛玻璃 `NSPopover` 控制中心 Bento 网格面板，兼容 `26C91` `ErhaiPower` 限充/旁路、对齐 `26C91` 锁屏软键盘协议（`modeBits=7` / `modeFinger=3`，桌面默认不乱弹、锁屏手指一点即弹）、单实例防重、开机自启与在线检查更新。
+3. **【居中圆角方框双系统选单】[`source/stage0_boot/`](./source/stage0_boot/)**：全程绝不全屏刷新（仅在屏幕正中绘制圆角方框并局部瞬时切换左右选项，`7544 B`，0 重定位），正式开放全部源码。
+4. **【26C91 核心补丁与全驱对齐】[`source/patches/`](./source/patches/)**：完整移植 `DoubleTap.h` 双击亮屏、`Sm8750Policy` 可调延迟深睡、无 `macos_esp` 分区直读 `/opt/erhai/share/sm8750-sensors.pack`（自动旋屏与环境光）、TB378FC 后置手电筒（200 mA）、`erhai-backlight=2` 背光、`sm8750-usbhost=1 sm8750-usb-handoff=1 sm8750-usb-smmu=2` 外接 4K60 屏与 DP 音频；全部 24 个原生驱动实机 `active` 在线；用户态配套无头 `Deskflow v1.27.0`（`languageSync=false`）、`Mos 4.4.1`、`zhiyu-dsp v4.1`（`$HOME` 适配）。
+
+<details>
+<summary><strong>展开历史版本记录（macOS 27.3 / 26C62：v5.0 ~ v5.63，2026-12-28 ~ 2027-01-01）</strong></summary>
 
 ### 2027-01-01 午（`v5.61 ~ v5.62`：移植 Y700 PR #115 双击亮屏 + 短按电源键可调延迟深睡 + `foxshuoControl.app` 升级至 10 项功能）
 
@@ -382,14 +392,15 @@
     - **解决（方法）**：① 编译一加 `Sm8750Rotate` 为 `arm64e` 全局 LaunchAgent；② 平板改用无界面 `deskflow-core client` + LaunchAgent 固定局域网 IP 连接 Mac 服务端；③ 用 `BlackHole 2ch` + 自研 C++ `zhiyu-dsp v2.5`（次日升级至 `v2.5.6`）。
     - **更新（结果与验证状态）**：三项均已部署并开机自启，维护者实测旋屏/跨屏/音效可用，均缺独立专项测试日志 —— **待复核（无独立日志）**。
 
+</details>
+
 ---
 
-## 阶段四路线图
+## 后续维护路线图
 
-**系统版本策略：固定保持 macOS 27.3（`26C62`）、不升级 macOS 27.3.1**（避免重做 128 GiB 系统盘）。
+**现役系统基线**：**macOS 27.3.1（`26C91`）** + 原厂 ZUXOS `2.0.10.278` 双系统（`boot_a` 已固化 `v1.2.3`，全套 24 个原生硬件驱动实机在线）。
 
-- **P0（收尾立即可做）**：补齐**重启进桌面后的双摄预览与切换验证**；评估升级 `TurnipMetal 1.1.0`（Photo Booth 实时预览黑屏已确认解决）。
-- **P1（核心日常体验复核与上游跟进）**：跟进 **[`yzddmr6/TurnipMetal#60`](https://github.com/yzddmr6/TurnipMetal/issues/60)** 上游反馈（评估 `TurnipMetal PR #4 / #29 / #36` 组合与 DCVS 频率 floor 改善 `3504×2190` 重帧长尾）；逐项补齐 2026-12-30/31 新增项（`v5.3-pr26` / `sysfix` / `zhiyu-dsp v2.7` 过夜待机 / 物理按键 / 原彩夜览 / USB 恢复 / B 槽选单）独立复核；核查屏幕亮度曲线、ALS 自动亮度与刷新率切换边界；评估合入一加 `v1.1.0` 其余未合入补丁（快充重启不掉 5W、蓝牙睡死 FIFO、XProtect/实况文本等）；补齐旋屏方向锁定菜单栏开关。
+- **持续迭代**：跟进上游 `TurnipMetal`、`VoidDel`、`onepluspad-2pro-macos` 与 `legion-y700-gen4-macos` 新进展，持续维护 `foxshuoControl` / `foxshuoCamera` / `foxshuoInstaller` / `stage0_boot` 开源源码；严禁点击系统设置官方 OTA。
 - **P2（后续进阶探索）**：后摄自动对焦（AF）与色彩校准、USB-C 外设实插读写与 DP 音频、UFS WriteBooster 调优、后置闪光灯。
 
 > 完整进度与待办拆解请见：[docs/状态与路线图.md](./docs/状态与路线图.md)。
