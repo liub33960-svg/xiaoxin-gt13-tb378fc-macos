@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="${1:-$SCRIPT_DIR/build}"
-APP="$OUT_DIR/ZhiyuControl.app"
+APP="$OUT_DIR/foxshuoControl.app"
 ICON_SCRIPT="$SCRIPT_DIR/../EldenIcon.swift"
 
 if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
@@ -16,11 +16,11 @@ TARGET="${ZHIYU_MACOS_TARGET:-arm64-apple-macos26.0}"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-echo "[1/3] Compiling ZhiyuControl.app ($TARGET) ..."
+echo "[1/3] Compiling foxshuoControl.app ($TARGET) ..."
 swiftc -parse-as-library -target "$TARGET" -sdk "$SDK" -O \
-  "$SCRIPT_DIR/ZhiyuControl.swift" \
+  "$SCRIPT_DIR/foxshuoControl.swift" \
   -framework AppKit -framework CoreGraphics -framework IOKit \
-  -o "$APP/Contents/MacOS/ZhiyuControl"
+  -o "$APP/Contents/MacOS/foxshuoControl"
 
 if [[ -f "$ICON_SCRIPT" ]] && command -v iconutil >/dev/null 2>&1; then
   echo "[2/3] Generating AppIcon.icns ..."
@@ -40,12 +40,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>CFBundleExecutable</key><string>ZhiyuControl</string>
-    <key>CFBundleIdentifier</key><string>org.zhiyu.ZhiyuControl</string>
+    <key>CFBundleExecutable</key><string>foxshuoControl</string>
+    <key>CFBundleIdentifier</key><string>com.foxshuo.control</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>ZhiyuControl</string>
-    <key>CFBundleDisplayName</key><string>小新控制中心</string>
+    <key>CFBundleName</key><string>foxshuoControl</string>
+    <key>CFBundleDisplayName</key><string>foxshuoControl</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -56,9 +56,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "[3/3] Signing ZhiyuControl.app (ad-hoc) ..."
+echo "[3/3] Signing foxshuoControl.app (ad-hoc) ..."
 codesign --force --sign - --deep "$APP"
 codesign --verify --deep --strict "$APP"
-file "$APP/Contents/MacOS/ZhiyuControl"
-ls -lh "$APP/Contents/MacOS/ZhiyuControl"
+file "$APP/Contents/MacOS/foxshuoControl"
+ls -lh "$APP/Contents/MacOS/foxshuoControl"
 echo "PASS Built $APP"

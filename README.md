@@ -1,6 +1,6 @@
 # 联想小新 Pad Pro GT 13（TB378FC）刷原生 macOS 27.3 实测记录与整合指南
 
-> [English README](./README.en.md) | [刷机流程与踩坑记录](./docs/流程记录.md) | [详细状态与路线图](./docs/状态与路线图.md) | [**日常软件搭配指南（ZhiyuControl / Deskflow / Mos）**](./docs/日常软件搭配指南.md)
+> [English README](./README.en.md) | [刷机流程与踩坑记录](./docs/流程记录.md) | [详细状态与路线图](./docs/状态与路线图.md) | [**日常软件搭配指南（foxshuoControl / Deskflow / Mos）**](./docs/日常软件搭配指南.md)
 
 > [!CAUTION]
 > **免责声明与高风险警示（动手前必读）**
@@ -74,7 +74,7 @@
 | **手动切换刷新率边界** | `v5.3` 移除误报 VRR 补丁恢复固定时序契约（`min = max = 0x2222222`）后，已修复此前切 144 Hz 崩溃重启问题（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；系统设置直接切换多档刷新率的长期边界仍待独立复核，日常推荐默认 `120 Hz` |
 | **Photo Booth 实时预览** | **已解决（2026-12-31 用户实测确认正常）**；原黑屏系 `TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` 返回 `0` 而非 `0x17`，现已不再复现 |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
-| **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`ZhiyuControl.app`](./source/ZhiyuControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 10 项高频开关：刷新率、旋屏锁、虚拟键盘开关含锁屏保护、双击亮屏待机时长调节、手电筒、限充/旁路、Wi-Fi 低延迟、AirPlay 扩展屏、TF 状态、一键切安卓） |
+| **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`foxshuoControl.app`](./source/foxshuoControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 10 项高频开关：刷新率、旋屏锁、虚拟键盘开关含锁屏保护、双击亮屏待机时长调节、手电筒、限充/旁路、Wi-Fi 低延迟、AirPlay 扩展屏、TF 状态、一键切安卓） |
 | **后置摄像头自由点选对焦** | **`v5.63` 已解决定焦问题（支持中心区连续自动对焦）**；但目前**无法自由选择对焦点**（底层 `ErhaiCameraExtension` 尚未开放任意坐标 ROI 对焦，待后续完善） |
 | **一加 `v1.1.0` / Y700 `v1.0.2-elden` 其余未合入特性** | 本次仅精选合入核心驱动修复；**尚未合入** `TurnipMetal 1.1.0` 重编、快充重启不掉 5W、蓝牙休眠 FIFO 修复、XProtect/实况文本恢复、4K120 DSC 等（均列为待评估项） |
 | **官方磁吸键盘 / 原装手写笔** | 暂未适配（实测环境无对应配件，跳过） |
@@ -200,33 +200,33 @@
 
 > **记录规范**：每一项更新（含今日与此前所有阶段）均按「**来源标签 + 问题（具体现象与根因）→ 解决（方法）→ 更新（结果与验证状态）**」如实说明，绝不把借自上游的内容写成原创。
 
-### 2027-01-01 午（`v5.61 ~ v5.62`：移植 Y700 PR #115 双击亮屏 + 短按电源键可调延迟深睡 + `ZhiyuControl.app` 升级至 10 项功能）
+### 2027-01-01 午（`v5.61 ~ v5.62`：移植 Y700 PR #115 双击亮屏 + 短按电源键可调延迟深睡 + `foxshuoControl.app` 升级至 10 项功能）
 
 1. **【借自 `chenyuhao0628/legion-y700-gen4-macos` PR #115】`NT36526E` 纯内核双击亮屏（`v5.61`）**
    - **问题（现象与根因）**：平板熄屏后只能摸实体电源键亮屏，缺少移动端常用的双击唤醒体验。
    - **解决（方法）**：移植 `DoubleTap.h` 至 `ZhiyuTouch`（`Nt36536.cpp`，补丁见 [`source/patches/v562-dt2w-powerkey-delay.patch`](./source/patches/v562-dt2w-powerkey-delay.patch) 与 [`DoubleTap.h`](./source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h)），通过 `boot-args` 加入 `zhiyu-double-tap=1` 启用（默认关闭）；内屏熄灭且整机未深睡时保留触控 IRQ/SPI，校验帧后识别单指双击并调用 `IOPMrootDomain::requestUserActive`，整机 `s2idle` 深睡仍完全断电。主机 ASan+UBSan 单测通过。
    - **更新（结果与验证状态）**：与 `v5.60` 全套底座合并，去 `zhiyu-reset-to=bootloader` 后 `boot-args` 仅 `865` B，实机验证 `ZhiyuTouch: double-tap display wake enabled` —— **已验证**。
 
-2. **【小新 GT13 独有整合】短按电源键可调熄屏延迟深睡 + `ZhiyuControl.app` 实时调节 / 锁屏键盘与自启修复（`v5.62`）**
-   - **问题（现象与根因）**：① `Sm8750Policy` 原逻辑在短按电源键时立刻下发 `kIOPMSleepNow` 进 `s2idle` 深睡（触控断电），导致按电源键后无法双击亮屏；② macOS 27 ARM64 下 `IODisplayWrangler` 的 `IORequestIdle` 不再触发熄屏，实际需由用户态调用 WindowServer 的 `_SLSDisplayManagerRequestDisplaysIdle`（即无 sudo 的 `/usr/bin/pmset displaysleepnow`）；③ 关闭 `ZhiyuControl` 的「键盘自动弹出」后锁屏界面也无法弹出键盘输密码；④ 覆盖更新 `ZhiyuControl.app` 时旧 `LaunchAgent` 路径失效导致开机未自启。
+2. **【小新 GT13 独有整合】短按电源键可调熄屏延迟深睡 + `foxshuoControl.app` 实时调节 / 锁屏键盘与自启修复（`v5.62`）**
+   - **问题（现象与根因）**：① `Sm8750Policy` 原逻辑在短按电源键时立刻下发 `kIOPMSleepNow` 进 `s2idle` 深睡（触控断电），导致按电源键后无法双击亮屏；② macOS 27 ARM64 下 `IODisplayWrangler` 的 `IORequestIdle` 不再触发熄屏，实际需由用户态调用 WindowServer 的 `_SLSDisplayManagerRequestDisplaysIdle`（即无 sudo 的 `/usr/bin/pmset displaysleepnow`）；③ 关闭 `foxshuoControl` 的「键盘自动弹出」后锁屏界面也无法弹出键盘输密码；④ 覆盖更新 `foxshuoControl.app` 时旧 `LaunchAgent` 路径失效导致开机未自启。
    - **解决（方法）**：
-     - **`Sm8750Policy.cpp`**：新增可热调属性 `PowerKeySleepDelaySec`（默认 `180` s = 3 分钟，范围 `0..3600`）与 `PowerKeyDisplaySleepHandler` / `PowerKeyDisplaySleepReq` 握手：短按电源键通知用户态立刻熄屏并启动内核延迟深睡倒计时；倒计时内双击/按键亮屏自动取消深睡，超时无人触碰内核自动下发 `kIOPMSleepNow` 进入真 `s2idle` 深睡；若 `ZhiyuControl` 未运行则自动回退原版立刻深睡；
-     - **`ZhiyuControl.app`**（源码见 [`source/ZhiyuControl/`](./source/ZhiyuControl/)）：新增「**双击亮屏：`关闭 / 30 秒 / 1 / 3 / 5 / 10 分钟`**」实时子菜单（免密码、无需终端热生效）；监听 `com.apple.screenIsLocked` / `screenIsUnlocked` 在锁屏时自动临时恢复弹键盘输密码、解锁后还原偏好；启动时自动刷新 `LaunchAgent` 路径并补齐 `Aqua` 会话配置。
+     - **`Sm8750Policy.cpp`**：新增可热调属性 `PowerKeySleepDelaySec`（默认 `180` s = 3 分钟，范围 `0..3600`）与 `PowerKeyDisplaySleepHandler` / `PowerKeyDisplaySleepReq` 握手：短按电源键通知用户态立刻熄屏并启动内核延迟深睡倒计时；倒计时内双击/按键亮屏自动取消深睡，超时无人触碰内核自动下发 `kIOPMSleepNow` 进入真 `s2idle` 深睡；若 `foxshuoControl` 未运行则自动回退原版立刻深睡；
+     - **`foxshuoControl.app`**（源码见 [`source/foxshuoControl/`](./source/foxshuoControl/)）：新增「**双击亮屏：`关闭 / 30 秒 / 1 / 3 / 5 / 10 分钟`**」实时子菜单（免密码、无需终端热生效）；监听 `com.apple.screenIsLocked` / `screenIsUnlocked` 在锁屏时自动临时恢复弹键盘输密码、解锁后还原偏好；启动时自动刷新 `LaunchAgent` 路径并补齐 `Aqua` 会话配置。
    - **更新（结果与验证状态）**：已正式固化至活动槽 **`boot_a`**（AVB `SHA256_RSA4096`，SHA-256 `f0c5845fe47adbb63e1604b2c071a39352d09119a1078766c41669c3af677199`，余量 `920 KiB`）；实机串口完整验证「3 次 30 秒内双击亮屏自动取消深睡 + 第 4 次满 30 秒自动 `entering s2idle sleep`（`CPUs down to ss3` + `UFS Hibern8` + `RPMh cxsd/ddr`）」与独立冷启全绿 —— **已验证**。
 
-#### 双击亮屏 & `ZhiyuControl.app` 使用说明
+#### 双击亮屏 & `foxshuoControl.app` 使用说明
 1. **内核侧**：构建内核时合入 [`source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h`](./source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h) 与 [`source/patches/v562-dt2w-powerkey-delay.patch`](./source/patches/v562-dt2w-powerkey-delay.patch)，并在 `boot-args` 中加入 `zhiyu-double-tap=1`（默认短按电源键延迟 `180` 秒深睡，也可不改参数在菜单栏随时改）。
 2. **用户态安装与开机自启**：
-   - 在平板或 ARM64 Mac 上进入 [`source/ZhiyuControl/`](./source/ZhiyuControl/) 执行 `bash build_zhiyu_control.sh` 编译 `ZhiyuControl.app`（或直接解压 Release 附带的 `ZhiyuControl.app.zip`）；
-   - 将 `ZhiyuControl.app` 拖入 **`/Applications/`（应用程序）** 并双击运行；
-   - 打开 **系统设置 → 通用 → 登录项与扩展 → 「登录时打开」点 `+` → 选中 `/Applications/ZhiyuControl.app`**（原生登录项 100% 稳定自启）。
+   - 在平板或 ARM64 Mac 上进入 [`source/foxshuoControl/`](./source/foxshuoControl/) 执行 `bash build_foxshuo_control.sh` 编译 `foxshuoControl.app`（或直接解压 Release 附带的 `foxshuoControl.app.zip`）；
+   - 将 `foxshuoControl.app` 拖入 **`/Applications/`（应用程序）** 并双击运行；
+   - 打开 **系统设置 → 通用 → 登录项与扩展 → 「登录时打开」点 `+` → 选中 `/Applications/foxshuoControl.app`**（原生登录项 100% 稳定自启）。
 3. **日常使用**：
    - 点击菜单栏图标 → **「双击亮屏：3 分钟」**，随时免密码切换 `关闭（按电源键立刻深睡） / 30 秒 / 1 分钟 / 3 分钟 / 5 分钟 / 10 分钟`；
    - 开启后：**短按电源键立刻熄屏 → 设定时间内快速双击屏幕秒亮屏 → 超时无人触碰自动进真 `s2idle` 深睡省电**；
    - 勾选/取消 **「键盘自动弹出」** 可控制日常点输入框是否自动弹软键盘，**锁屏输密码时会自动临时弹出，解锁后自动恢复你的设置**。
 4. **日常搭配推荐（跨屏键鼠与平滑滚动）**：搭配 `Deskflow`（Mac ↔ 平板跨屏键鼠与双向剪贴板，含 `#10471` `languageSync=false` 避坑）与 `Mos`（120 Hz 外接/跨屏鼠标平滑滚动与独立滚轮方向，注意避免两端重复反转）的完整配置步骤，详见 **[docs/日常软件搭配指南.md](./docs/日常软件搭配指南.md)**。
 
-### 2027-01-01（`v5.51 ~ v5.60` / Release `v1.2.0`：TurnipMetal v1.2.0 全核心、AWDL 防断网、联想 HQ 电池遥测、`boot-args` 精简、串口降噪、`ZhiyuControl.app` 快捷开关）
+### 2027-01-01（`v5.51 ~ v5.60` / Release `v1.2.0`：TurnipMetal v1.2.0 全核心、AWDL 防断网、联想 HQ 电池遥测、`boot-args` 精简、串口降噪、`foxshuoControl.app` 快捷开关）
 
 1. **【借自 `yzddmr6/TurnipMetal v1.2.0`：`a82d47b` + `3216cda` + `f4c0168` + `3776d42`】回迁全部四项性能核心（`v5.54 ~ v5.56`）**
    - **问题（现象与根因）**：旧版 26C62 本地分支缺少 `TurnipMetal v1.2.0` 的 `GpuSpace` 分片释放锁与后端 `Freed<T>` 异步回收等核心路径。
@@ -248,9 +248,9 @@
    - **解决（方法）**：将 `sm8750-wifi-{iova,native-boot,phy,country}` 与 `sm8750-gpu-boost` 收进驱动默认值（仍支持覆盖），`board.toml` 移除冗余项；静音 `Dwc3Gadget.h` per-EP 高频事件、`Sm8750Wifi.cpp` 逐条寄存器 `write`、`Sm8750Wifi80211.h` 逐次 `selector` 打印并下调 `IOUC failure` / `SIOCGIFMEDIA` 提示上限。
    - **更新（结果与验证状态）**：已正式固化至活动槽 **`boot_a`**（AVB `SHA256_RSA4096`，SHA-256 `be131f7612e8412caa6896db68a473494c92c7b2f3b9e414e20b80c69c8d4c5c`）；`boot-args` **`1012 → 872` B**（不再截断，留出 `152` B 余量），冷启串口日志 **`489 KB / 4,807 行 → 262 KB / 2,694 行`**（`Sm8750Dwc3` `526 → 108`、`Sm8750Wifi write` `95 → 0`、`Sm8750Wifi80211` `219 → 83`），`domain is CN`、`step 714: associated`、`the PHY HE`、`ZhiyuChargeLimit: enabled`、零 panic / 零 `Denying core dump` —— **已验证**。
 
-5. **【小新用户态】`ZhiyuControl.app` 快捷开关与 Deskflow `#10471` 崩溃修复**
+5. **【小新用户态】`foxshuoControl.app` 快捷开关与 Deskflow `#10471` 崩溃修复**
    - **Deskflow 崩溃**：平板 `~/Library/Logs/DiagnosticReports/deskflow-core-*.ips` 确认撞上 `deskflow/deskflow#10471`（后台线程调用 `HIToolbox` 输入法 API 触发 `SIGTRAP`）；在 `~/Library/Deskflow/Deskflow.conf` 添加 `[client] languageSync=false` 后恢复稳定连接。
-   - **`ZhiyuControl.app`（随 Release `v1.2.0` 发布）**：新增「**Wi-Fi：低延迟 / 省电**」（`sysctl machdep.sm8750_wifi_ps`）与「**AirPlay 扩展屏**」（`com.apple.controlcenter AirPlayRecieverEnabled`）快捷开关。
+   - **`foxshuoControl.app`（随 Release `v1.2.0` 发布）**：新增「**Wi-Fi：低延迟 / 省电**」（`sysctl machdep.sm8750_wifi_ps`）与「**AirPlay 扩展屏**」（`com.apple.controlcenter AirPlayRecieverEnabled`）快捷开关。
 
 ### 2026-12-30 晚 ~ 2026-12-31（`v5.3-pr26` 固化、红拖影破案、卡顿精确定位与 `TurnipMetal#60`、`zhiyu-dsp v2.7` 休眠修复）
 

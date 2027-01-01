@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// ZhiyuControl.app — 联想小新 Pad Pro GT 13（TB378FC）菜单栏控制中心
+// foxshuoControl.app — 联想小新 Pad Pro GT 13（TB378FC）菜单栏控制中心
 // 纯用户态、零内核风险：整合刷新率、自动旋屏/方向锁定、80%限充/旁路供电、后置手电筒、TF卡状态与重启切安卓。
 
 import AppKit
@@ -528,7 +528,7 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
     private var menu = NSMenu()
     private var timer: Timer?
     private let chargePrefKey = "ZhiyuControlSavedChargeMode"
-    private let launchAgentLabel = "org.zhiyu.ZhiyuControl"
+    private let launchAgentLabel = "com.foxshuo.control"
 
     private var launchAgentURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -632,7 +632,7 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
             } else {
                 sym = "slider.horizontal.3"
             }
-            btn.image = NSImage(systemSymbolName: sym, accessibilityDescription: "ZhiyuControl")
+            btn.image = NSImage(systemSymbolName: sym, accessibilityDescription: "foxshuoControl")
             var tags: [String] = []
             if curHz > 0 { tags.append("\(curHz)") }
             if !curCharge.shortBadge.isEmpty { tags.append(curCharge.shortBadge) }
@@ -879,7 +879,7 @@ final class ZhiyuControlApp: NSObject, NSApplicationDelegate {
     private func writeLaunchAgentPlist() {
         let dir = launchAgentURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let execPath = Bundle.main.executablePath ?? "/Applications/ZhiyuControl.app/Contents/MacOS/ZhiyuControl"
+        let execPath = Bundle.main.executablePath ?? "/Applications/foxshuoControl.app/Contents/MacOS/foxshuoControl"
         let plist: [String: Any] = [
             "Label": launchAgentLabel,
             "ProgramArguments": [execPath],
