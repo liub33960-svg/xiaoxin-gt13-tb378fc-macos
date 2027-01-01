@@ -21,8 +21,8 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 | **Device** | Xiaoxin Pad Pro GT 13 (`TB378FC`, 12 GB + 256 GB) |
 | **SoC** | Qualcomm Snapdragon 8 Elite (`SM8750P`) |
 | **macOS** | **macOS 27.3.1 (`26C91`)**, 128 GiB APFS logical volume (pure Apple Silicon Mac zero-x86 build via [`source/foxshuoInstaller/`](./source/foxshuoInstaller/)) |
-| **Stock Android** | ZUXOS `2.0.10.278` (80 GiB `userdata` preserved intact; active slot `boot_a` runs **`v1.2.3`** centered rounded-box dual-boot menu with zero full-screen refresh, source in [`source/stage0_boot/`](./source/stage0_boot/)) |
-| **Upstream Base** | `VoidDel/XiaoxinPad-Pro-GT13-macOS` (`v1.2.0` / `26C91`) + `PickaxeHit/zhiyu-macos` + **`TurnipMetal v1.3.0` (`GpuAbiVersion = 3`)** + Y700 Gen 4 PR #115 double-tap wake + OnePlus Pad 2 Pro `v1.3.0` (14 matched `Sm8750Gpu` objects); [`source/`](./source/) publishes **`v1.2.3`** (incl. Control Center UI [`foxshuoControl`](./source/foxshuoControl/), [`foxshuoCamera`](./source/foxshuoCamera/), [`foxshuoInstaller`](./source/foxshuoInstaller/), [`stage0_boot`](./source/stage0_boot/)) |
+| **Stock Android** | ZUXOS `2.0.10.278` (80 GiB `userdata` preserved intact; active slot `boot_a` runs **`v1.3.0`** centered rounded-box dual-boot menu with zero full-screen refresh, source in [`source/stage0_boot/`](./source/stage0_boot/)) |
+| **Upstream Base** | `VoidDel/XiaoxinPad-Pro-GT13-macOS` (`v1.2.0` / `26C91`) + `PickaxeHit/zhiyu-macos` + **`TurnipMetal v1.3.0` (`GpuAbiVersion = 3`)** + Y700 Gen 4 PR #115 double-tap wake + OnePlus Pad 2 Pro `v1.3.0` (14 matched `Sm8750Gpu` objects); [`source/`](./source/) publishes **`v1.3.0`** (incl. [`turnip130_upgrade`](./source/turnip130_upgrade/), Control Center UI [`foxshuoControl`](./source/foxshuoControl/), [`foxshuoCamera`](./source/foxshuoCamera/), [`foxshuoInstaller`](./source/foxshuoInstaller/), [`stage0_boot`](./source/stage0_boot/)) |
 
 ---
 
@@ -34,7 +34,7 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 | Area | Feature | Status | Verified Result |
 | :--- | :--- | :---: | :--- |
-| **Boot & Storage** | Native **macOS 27.3.1 (`26C91`)** cold boot + 128 GiB APFS | **Verified** | Built natively on Apple Silicon Mac (zero x86) and solidified on `boot_a` (`v1.2.3`); all 24 native drivers verified active (incl. `erhai-backlight=2`, `Sm8750UsbHost` + `Sm8750Dp` 4K60 external display & DP audio, `Sm8750Sensors` auto-rotation) |
+| **Boot & Storage** | Native **macOS 27.3.1 (`26C91`)** cold boot + 128 GiB APFS | **Verified** | Built natively on Apple Silicon Mac (zero x86) and solidified on `boot_a` (`v1.3.0`); all 24 native drivers verified active (incl. `erhai-backlight=2`, `Sm8750UsbHost` + `Sm8750Dp` 4K60 external display & DP audio, `Sm8750Sensors` auto-rotation) |
 | **Dual Boot** | macOS 27.3.1 ↔ Stock ZUXOS Android | **Verified** | `boot_a` runs centered rounded-box Stage 0 graphical menu with zero full-screen refresh (`7544 B`, zero relocations); stock Android preserved intact |
 | **Display & GPU/VPU** | 3504×2190 panel (default 120 Hz, 144 Hz DFPS), Adreno 830 GPU, Iris VPU 3.5 | **Verified** | Dual AW99706 backlight works; GPU `stage 15 (running)` at 1100 MHz DCVS/ACD; 4K 10-bit HEVC hardware decode verified; white-bg black-text red smearing is solved (disappears when Night Shift & True Tone are off), and high-refresh stutter root cause is pinpointed and reported in `TurnipMetal#60` (see Known Issues) |
 | **Touch & Lock Screen** | Multi-touch + Liquid Glass Touch Lock Screen (`EldenUnlock`) + Kernel Virtual Keyboard HID | **Verified** | `ZhiyuTouch` exposes zero-TCC `EldenVirtualKbdHID`; standalone PIN/gesture lock & unlock verified without a host computer |

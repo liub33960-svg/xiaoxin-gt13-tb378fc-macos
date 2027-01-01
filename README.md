@@ -21,8 +21,8 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | **macOS 27.3.1（`26C91`）**，128 GiB APFS 逻辑盘（**纯 Apple Silicon Mac 零 x86 原生构建升级**，见 [`source/foxshuoInstaller/`](./source/foxshuoInstaller/)；向下兼容 `27.3 (26C62)`） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v1.2.3`** 居中圆角方框双系统选单〔全程零全屏刷新，源码见 [`source/stage0_boot/`](./source/stage0_boot/)〕，`boot_b` 与离线原厂备份保留随时无损还原） |
-| **底层上游基线** | `VoidDel/XiaoxinPad-Pro-GT13-macOS`（`v1.2.0` / `26C91`）+ `PickaxeHit/zhiyu-macos`（`TB378FC` 基座）+ **`TurnipMetal v1.3.0`（`GpuAbiVersion = 3`）** + Y700 四代 PR #115 双击亮屏 + 一加 Pad 2 Pro `v1.3.0`（`Sm8750Gpu` 14 个匹配对象）；[`source/`](./source/) 已开放 **`v1.2.3`** 全套纯源码（含控制中心 UI [`foxshuoControl`](./source/foxshuoControl/)、[`foxshuoCamera`](./source/foxshuoCamera/)、[`foxshuoInstaller`](./source/foxshuoInstaller/)、[`stage0_boot`](./source/stage0_boot/)） |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v1.3.0`** 居中圆角方框双系统选单〔全程零全屏刷新，源码见 [`source/stage0_boot/`](./source/stage0_boot/)〕，`boot_b` 与离线原厂备份保留随时无损还原） |
+| **底层上游基线** | `VoidDel/XiaoxinPad-Pro-GT13-macOS`（`v1.2.0` / `26C91`）+ `PickaxeHit/zhiyu-macos`（`TB378FC` 基座）+ **`TurnipMetal v1.3.0`（`GpuAbiVersion = 3`）** + Y700 四代 PR #115 双击亮屏 + 一加 Pad 2 Pro `v1.3.0`（`Sm8750Gpu` 14 个匹配对象）；[`source/`](./source/) 已开放 **`v1.3.0`** 全套纯源码（含 [`turnip130_upgrade`](./source/turnip130_upgrade/)、控制中心 UI [`foxshuoControl`](./source/foxshuoControl/)、[`foxshuoCamera`](./source/foxshuoCamera/)、[`foxshuoInstaller`](./source/foxshuoInstaller/)、[`stage0_boot`](./source/stage0_boot/)） |
 
 ---
 
@@ -34,7 +34,7 @@
 
 | 类别 | 功能项 | 验证状态 | 实测结论 |
 | :--- | :--- | :---: | :--- |
-| **系统与启动** | 原生 **macOS 27.3.1（`26C91`）** 独立冷启 + 128 GiB APFS | **已验证** | 纯 Apple Silicon Mac 零 x86 构建升级并固化至 `boot_a`（`v1.2.3`）；全部 24 个原生硬件驱动实机 `active` 在线（含 `erhai-backlight=2` 背光、`Sm8750UsbHost` + `Sm8750Dp` 外接 4K60 屏与 DP 音频、`Sm8750Sensors` 直读传感器包自动旋屏） |
+| **系统与启动** | 原生 **macOS 27.3.1（`26C91`）** 独立冷启 + 128 GiB APFS | **已验证** | 纯 Apple Silicon Mac 零 x86 构建升级并固化至 `boot_a`（`v1.3.0`）；全部 24 个原生硬件驱动实机 `active` 在线（含 `erhai-backlight=2` 背光、`Sm8750UsbHost` + `Sm8750Dp` 外接 4K60 屏与 DP 音频、`Sm8750Sensors` 直读传感器包自动旋屏） |
 | **双系统共存** | macOS 27.3.1 ↔ 原厂 ZUXOS 双系统互切 | **已验证** | `boot_a` 固化居中圆角方框 Stage 0 开机选单（全程绝不全屏刷新，`7544 B`，0 重定位），音量键局部瞬时切换，原厂安卓数据完好无损 |
 | **显示与图形** | 3504×2190 内屏（默认 120 Hz，DFPS 支持 144 Hz）+ Adreno 830 GPU + VPU 3.5 硬解 | **已验证** | 双 AW99706 背光正常，GPU `stage 15 (running)`（1100 MHz DCVS/ACD），实测 4K 10-bit HEVC 硬解输出；白底黑字红拖影已破案（关夜览+原彩消失），高刷滑动卡顿已精确定位并向 `TurnipMetal#60` 反馈（详见「已知问题」栏） |
 | **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID + **双击亮屏（`v5.62`）** | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），支持脱离电脑独立 PIN / 手势锁屏解锁；`v5.62` 移植 Y700 PR #115 纯内核双击亮屏（`zhiyu-double-tap=1`）并联动 `Sm8750Policy` 可调短按电源键熄屏延迟深睡（默认 3 分钟），超时自动进真 `s2idle` 深睡 |
@@ -405,7 +405,7 @@
 
 ## 后续维护路线图
 
-**现役系统基线**：**macOS 27.3.1（`26C91`）** + 原厂 ZUXOS `2.0.10.278` 双系统（`boot_a` 已固化 `v1.2.3`，全套 24 个原生硬件驱动实机在线）。
+**现役系统基线**：**macOS 27.3.1（`26C91`）** + 原厂 ZUXOS `2.0.10.278` 双系统（`boot_a` 已固化 `v1.3.0`，含 `TurnipMetal v1.3.0` / `GpuAbiVersion = 3`，全套 24 个原生硬件驱动实机在线）。
 
 - **持续迭代**：跟进上游 `TurnipMetal`、`VoidDel`、`onepluspad-2pro-macos` 与 `legion-y700-gen4-macos` 新进展，持续维护 `foxshuoControl` / `foxshuoCamera` / `foxshuoInstaller` / `stage0_boot` 开源源码；严禁点击系统设置官方 OTA。
 - **P2（后续进阶探索）**：后摄自动对焦（AF）与色彩校准、USB-C 外设实插读写与 DP 音频、UFS WriteBooster 调优、后置闪光灯。
