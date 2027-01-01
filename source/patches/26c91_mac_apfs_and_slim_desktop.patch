@@ -1,0 +1,126 @@
+diff --git a/image/apfs-tools/scripts/apfs-add-volumes.py b/image/apfs-tools/scripts/apfs-add-volumes.py
+index 87dbd50..1ad0b84 100644
+--- a/image/apfs-tools/scripts/apfs-add-volumes.py
++++ b/image/apfs-tools/scripts/apfs-add-volumes.py
+@@ -23,6 +23,7 @@ checkpoint uses is written over: until the new checkpoint superblock is written
+ the new one. The free queues keep what they held; freed blocks go straight to the bitmaps. Block 0 is the superblock's copy.
+ """
+ import argparse
++import sys
+ import bisect
+ import importlib.util
+ import operator
+@@ -704,7 +705,8 @@ def empty_volume(path, name, sensitive, volume_uuid):
+     with open(path, 'wb') as handle:
+         handle.truncate(64 << 20)
+     # mkapfs gives the root directory its own euid and egid: run as root of a user namespace, so it is root:wheel as on a Mac
+-    subprocess.run(['unshare', '-r', str(MKAPFS), *(['-s'] if sensitive else []), '-L', name, '-u', volume_uuid, str(path)], check=True,
++    prefix = [] if sys.platform == 'darwin' else ['unshare', '-r']
++    subprocess.run([*prefix, str(MKAPFS), *(['-s'] if sensitive else []), '-L', name, '-u', volume_uuid, str(path)], check=True,
+                    stdout=subprocess.DEVNULL)
+     source = Blocks(Image(path))
+     (_, _, block, apsb), = Transaction(source).volumes()
+diff --git a/image/build_volumes.py b/image/build_volumes.py
+index 7678070..188f531 100644
+--- a/image/build_volumes.py
++++ b/image/build_volumes.py
+@@ -50,8 +50,11 @@ MOUNTS = '.project-mounts'
+ 
+ # File data is copied decompressed. APFS compression and link representation
+ # stay with the source inode; policy flags and ordinary Apple xattrs travel.
+-ARCHIVE_OPTIONS = """export TAR_OPTIONS='--xattrs --xattrs-include=trusted.apfs.archive_flags --xattrs-include=osx.* --xattrs-exclude=osx.com.apple.decmpfs --xattrs-exclude=osx.com.apple.fs.symlink --xattrs-exclude=osx.com.apple.fs.firmlink --xattrs-exclude=osx.com.apple.ResourceFork'
++ARCHIVE_OPTIONS = (
++    "" if sys.platform == "darwin" else
++    """export TAR_OPTIONS='--xattrs --xattrs-include=trusted.apfs.archive_flags --xattrs-include=osx.* --xattrs-exclude=osx.com.apple.decmpfs --xattrs-exclude=osx.com.apple.fs.symlink --xattrs-exclude=osx.com.apple.fs.firmlink --xattrs-exclude=osx.com.apple.ResourceFork'
+ """
++)
+ 
+ 
+ def empty(path, size):
+@@ -182,6 +185,10 @@ def cryptexes(tools, container, system_cryptex, app_cryptex, in_system):
+ def check(tools, disk, layout, work=None):
+     """The pinned apfsck over both containers of the disk, in the guest (each container is a window of the disk)."""
+     work = work or tools.work.parent
++    if sys.platform == 'darwin':
++        import apfs_mac
++        apfs_mac.mac_check_containers(disk, layout, work / 'apfsck.log')
++        return
+     apfsck = tools.apfsck()
+     script = ''.join(f'status=0; {q(apfsck)} {device} || status=$?; echo "apfsck {name}: $status"\n'
+                      for device, name in (('/dev/vda', 'isc'), ('/dev/vdb', 'main')))
+diff --git a/image/system_disk.py b/image/system_disk.py
+index 8de7fa4..1f6518f 100644
+--- a/image/system_disk.py
++++ b/image/system_disk.py
+@@ -126,7 +126,8 @@ def isc_container(tools, mkapfs, path, uuids):
+     """The iBoot system container. mkapfs makes the first volume; its role is set in place."""
+     with open(path, 'xb') as handle:
+         handle.truncate(ISC_BYTES)
+-    tools.subprocess.run(['unshare', '-r', str(mkapfs), '-L', 'xART', '-u', uuids['xART'], str(path)], check=True,
++    prefix = [] if os.name == 'posix' and os.uname().sysname == 'Darwin' else ['unshare', '-r']
++    tools.subprocess.run([*prefix, str(mkapfs), '-L', 'xART', '-u', uuids['xART'], str(path)], check=True,
+                          stdout=tools.subprocess.DEVNULL)
+     image = tools.Image(path)
+     (_, _, block, apsb), = tools.Container(image).volumes()
+diff --git a/tools/build-support/desktop.py b/tools/build-support/desktop.py
+index b26d8cc..8c1f41b 100644
+--- a/tools/build-support/desktop.py
++++ b/tools/build-support/desktop.py
+@@ -200,15 +200,42 @@ def desktop_recipe(output, recipe, work, development=False):
+         rot = output / 'rotate/install'
+         for file, mode in runpy.run_path(str(SUPPORT / 'rotate.py'))['install_entries'](rot):
+             add(file, str(file.relative_to(rot)), mode=mode)
+-    if 'Sm8750Gunyah' in linked:
++    foxshuo_slim = os.environ.get('FOXSHUO_SLIM') == '1'
++    if 'Sm8750Gunyah' in linked and not foxshuo_slim:
+         krunkit = output / 'krunkit/install'
+         for file, mode in runpy.run_path(str(SUPPORT / 'krunkit.py'))['install_entries'](krunkit):
+             add(file, str(file.relative_to(krunkit)), mode=mode)
+     utilities = output / 'utilities/install'
++    upstream_apps = (
++        'Applications/ErhaiStatus.app/',
++        'Applications/ErhaiCamera.app/',
++        'Applications/ErhaiPen.app/',
++        'Library/LaunchAgents/org.erhai.pen.plist',
++    )
+     for file, mode in runpy.run_path(str(SUPPORT / 'utilities.py'))['install_entries'](utilities, development=development):
+         target = str(file.relative_to(utilities))
++        if foxshuo_slim and target.startswith(upstream_apps):
++            continue
+         if has_hardware(target, linked):
+             add(file, target, mode=mode)
++    if foxshuo_slim:
++        # Install the user's own foxshuoControl.app & foxshuoCamera.app in place of upstream apps,
++        # and auto-launch foxshuoControl.app at login (manages lock-screen OSK + power-key sleep delay).
++        fox_root = PROJECT.parent
++        for app_dir in (
++            fox_root / 'foxshuoControl/build/foxshuoControl.app',
++            fox_root / 'foxshuoCamera/foxshuoCamera.app',
++        ):
++            if app_dir.is_dir():
++                for src in sorted(p for p in app_dir.rglob('*') if p.is_file()):
++                    target = str(Path('Applications') / app_dir.name / src.relative_to(app_dir))
++                    add(src, target, mode=src.stat().st_mode & 0o777)
++        ctrl_plist = fox_root / 'foxshuoControl/org.foxshuo.control.plist'
++        if ctrl_plist.is_file():
++            add(ctrl_plist, 'System/Library/LaunchAgents/org.foxshuo.control.plist', mode=0o644)
++        sensor_pack = fox_root / 'build_26c91/sm8750-sensors.pack'
++        if sensor_pack.is_file():
++            add(sensor_pack, 'opt/erhai/share/sm8750-sensors.pack', mode=0o644)
+     for src, target in [*firmware_entries(), *driver_firmware()]:
+         add(src, target)
+     for src in sorted(path for path in bundle.rglob('*') if path.is_file()):
+@@ -226,9 +253,10 @@ def desktop_recipe(output, recipe, work, development=False):
+     add(PROJECT / 'image/org.erhai.persist.plist', 'System/Library/LaunchDaemons/org.erhai.persist.plist')
+     add(PROJECT / 'image/newsyslog.conf', 'private/etc/newsyslog.d/org.erhai.conf')
+     add(PROJECT / 'image/org.erhai.boot-healthy.plist', 'System/Library/LaunchAgents/org.erhai.boot-healthy.plist')
+-    # ErhaiStatus reads its device profile from this fixed path; the image starts the app, so the profile sets manages_app.
+-    add(runpy.run_path(str(PROJECT / 'tools/board.py'))['DIR'] / 'status-profile.json5', 'Library/Application Support/ErhaiStatus/profile.json5')
+-    add(PROJECT / 'image/org.erhai.status.plist', 'Library/LaunchAgents/org.erhai.status.plist')
++    if not foxshuo_slim:
++        # ErhaiStatus reads its device profile from this fixed path; the image starts the app, so the profile sets manages_app.
++        add(runpy.run_path(str(PROJECT / 'tools/board.py'))['DIR'] / 'status-profile.json5', 'Library/Application Support/ErhaiStatus/profile.json5')
++        add(PROJECT / 'image/org.erhai.status.plist', 'Library/LaunchAgents/org.erhai.status.plist')
+     # /private/etc is the administrator's: this one line stays in the Data volume and only starts the image's script.
+     add(PROJECT / 'image/desktop-rc.sh', 'private/etc/rc.server', 'Data', mode=0o755)
+     add(PROJECT / 'image/bringup/erhai-state.sh', 'opt/erhai/libexec/erhai-state.sh', mode=0o755)

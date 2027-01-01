@@ -1,37 +1,112 @@
-# 构建与复现指南
+# 构建与复现指南（macOS 27.3.1 / 26C91 纯 Mac 零 x86 方案）
 
-本仓库不提供 Apple 闭源系统文件、SDK、KDK 或联想厂商专有固件。以下为从合法上游基线复现构建的通用步骤：
+> [!CAUTION]
+> 本仓库**绝不提供** Apple 闭源系统文件、SDK/KDK、高通/联想专有固件、原厂分区备份或私钥。使用者需自行合法准备 Apple 官方 `26C91` 安装输入文件，并从自己的 `TB378FC` 设备提取厂商固件与传感器包。
 
-## 1. 准备上游源码与工具链
-1. 克隆基座仓库：
+---
+
+## 一、环境准备（仅需一台 Apple Silicon Mac）
+
+- **无需 x86 电脑、无需 KVM、无需 Docker**
+- macOS 主机需安装：Xcode Command Line Tools、`python3`、`android-platform-tools`（`adb` / `fastboot`）、`lz4`、`e2fsprogs`
+- 设置工作区环境变量（所有 `foxshuoInstaller` 脚本均读取此变量）：
+  ```bash
+  export FOXSHUO_WORKSPACE="$PWD"
+  ```
+
+---
+
+## 二、准备上游源码并应用本仓库补丁
+
+1. 克隆上游 `26C91` 基座与 `ZHYB` 打包工具：
    ```bash
-   git clone https://github.com/PickaxeHit/zhiyu-macos.git
-   cd zhiyu-macos
+   mkdir -p stage4
+   git clone https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS.git stage4/voiddel_26c91
+   git clone https://github.com/PickaxeHit/zhiyu-macos.git stage4/kext_work/zhiyu-macos
    ```
-2. 应用本仓库纯源码补丁并覆盖本地新增文件：
+2. 应用本仓库纯源码补丁（含纯 Mac 原生 APFS 适配、双击亮屏、电源键延迟深睡、无 ESP 直读传感器包、手电筒回退与 `FOXSHUO_SLIM` 瘦身）：
    ```bash
-   git apply <OPEN_SOURCE_REPO>/patches/zhiyu-macos-local.patch
-   cp -R <OPEN_SOURCE_REPO>/extra-files/* .
+   cd stage4/voiddel_26c91
+   git apply <OPEN_SOURCE_REPO>/source/patches/26c91_mac_apfs_and_slim_desktop.patch
+   git apply <OPEN_SOURCE_REPO>/source/patches/26c91_double_tap_nt36536.patch
+   git apply <OPEN_SOURCE_REPO>/source/patches/26c91_policy_powerkey_delay.patch
+   git apply <OPEN_SOURCE_REPO>/source/patches/26c91_sensors_vnode_pack.patch
+   git apply <OPEN_SOURCE_REPO>/source/patches/26c91_torch_tb378fc_fallback.patch
+   cp <OPEN_SOURCE_REPO>/source/foxshuoInstaller/apfs_mac.py image/apfs_mac.py
+   cp <OPEN_SOURCE_REPO>/source/extra-files/third_party/sm8750/drivers/board/zhiyu/touch/DoubleTap.h drivers/board/zhiyu/touch/DoubleTap.h
    ```
-3. 将 `boards/zhiyu/board.toml`、`scripts/build-zhiyu.py`、`scripts/kext_builder.py` 覆盖至对应目录。
-4. 按上游说明自行准备：
-   - macOS 主机上的 Xcode 命令行工具（用于编译 `arm64e ptrauth` kext `.o` 与用户态 `TurnipMetal` bundle）
-   - 合法取得的 macOS SDK / 内核 `kernel.macho`
-   - 从自己 `TB378FC` 设备提取的厂商固件（放入 `.sources/vendor-fw-zhiyu/`）
+3. 按上游 `VoidDel` 说明准备好：
+   - Apple `26C91` 输入文件置于 `stage4/inputs_26c91/apple/26C91/`
+   - 从自己平板提取的厂商固件与 `sm8750-sensors.pack`（置于 `stage4/build_26c91/sm8750-sensors.pack`）
 
-## 2. 编译驱动与打包
-- **Mac 端**：使用 `tools/kext_builder.py`（调用 `clang++ -target arm64e-apple-macos15.0 -fptrauth-calls ...`）编译改动过的 kext `.o`（`Sm8750Dwc3`、`Sm8750Gpu`、`Sm8750Wifi`、`Sm8750WifiEthernet`、`ZhiyuPower` 等）。
-- **Linux arm64 VM / 链接环境**：使用 `tools/build-zhiyu.py --v2-only --skip-compile --prebuilt-shim --kernel <kernel.macho> --rootfs <rootfs_dir>` 生成免刷测试镜像 `out/zhiyu-v2.img`（当前 `board.toml` 已内置 `sm8750-gpu-boost=1` 等默认值，无需额外 `--extra-cmdline`）。
-- **注意校验**：打包 `rootfs` 时必须确认 `scratch-disk.img` 为 32 字节 `DBRDISK1` 空 seed，切勿与 `scratch-project.img`（`Project` APFS 卷）填反。
+---
 
-## 3. 编译菜单栏控制中心 `ZhiyuControl.app`
+## 三、编译工具 App、内核驱动与系统镜像
+
+### 1. 编译用户态原生 App（`foxshuoControl` / `foxshuoCamera` / `zhiyu-dsp`）
 ```bash
-cd ZhiyuControl
-bash build_zhiyu_control.sh
-```
-生成产物位于 `build/ZhiyuControl.app`（纯用户态，无内核依赖）。
+# 1) 控制中心 Bento UI
+bash source/foxshuoControl/build_foxshuo_control.sh
 
-## 4. 真机测试安全原则
-1. 涉及任何驱动或图形改动，**必须先执行 `fastboot boot out/zhiyu-v2.img` 免刷验证**。
-2. 确认串口日志无 panic、无 `Denying core dump` 且桌面正常后再核对 `fastboot getvar current-slot` 刷入活动槽。
-3. 始终保留另一槽与原厂离线 `boot` 备份兜底。
+# 2) 原生横屏双摄相机
+bash source/foxshuoCamera/build.sh
+
+# 3) 自研外放 DSP 引擎 (arm64)
+clang++ -std=c++17 -O2 -arch arm64 source/audio_dsp/zhiyu_dsp.cpp \
+  -framework CoreAudio -framework AudioToolbox -framework CoreFoundation \
+  -o zhiyu-dsp
+```
+
+### 2. 纯 Mac 原生编译全部 18 个 TB378FC 26C91 驱动并链接内核
+```bash
+python3 source/foxshuoInstaller/build_26c91_zhiyu_kexts.py
+BOARD=zhiyu python3 stage4/voiddel_26c91/tools/build-support/collection.py \
+  --persistent-data stage4/build_26c91
+```
+
+### 3. 纯 Mac 原生构建 128 GiB APFS 系统盘与稀疏镜像
+```bash
+sudo python3 source/foxshuoInstaller/build_26c91_system_mac.py
+```
+（自动通过 macOS 原生 `hdiutil` + `diskutil apfs` + `fsck_apfs` 构建并校验 128 GiB `System + Data + Preboot + VM` 卷。）
+
+### 4. 构建精简 `foxshuo` 卷、免刷镜像与 96 MiB 双系统 `boot_a`
+```bash
+sudo python3 source/foxshuoInstaller/build_foxshuo_project_26c91.py
+```
+输出产物位于 `stage4/build_26c91/foxshuo_out/`：
+- `zhiyu-v2-26C91-foxshuo.img`（免刷验证镜像）
+- `zhiyu-boot-26C91-foxshuo-dualboot-avb.img`（`96.00 MiB` AVB RSA4096 双系统镜像）
+
+### 5. （可选）编译居中圆角方框双系统开机选单 (`stage0_boot`)
+```bash
+clang --target=aarch64-none-elf -Os -ffreestanding -fno-pic -fno-pie \
+  -fno-stack-protector -fno-asynchronous-unwind-tables \
+  -c source/stage0_boot/stage0_bento_zhiyu.c -o stage0_bento_zhiyu.o
+```
+（提取纯 `.text` 段，校验 0 重定位且 `<= 8192 B` 后嵌入双系统 `boot_a`。）
+
+---
+
+## 四、写入系统盘、免刷验证与安全固化
+
+1. **写入 128 GiB `macos` 分区（仅首次安装或大版本升级时需要）**：
+   - 在安卓端通过 DSU GSI 启动 `adb root`，运行：
+     ```bash
+     python3 source/foxshuoInstaller/write_macos_store_via_gsi.py
+     ```
+   - 脚本分批流式写入并做 11 段 SHA-256 读回校验，确认 `ALL_WRITE_AND_VERIFY_OK=1`。
+2. **先免刷测试（铁律）**：
+   ```bash
+   # 如当前在 macOS 下，可用 USB 串口一键进 fastboot：
+   python3 source/foxshuoInstaller/switch_os.py fastboot
+   fastboot boot stage4/build_26c91/foxshuo_out/zhiyu-v2-26C91-foxshuo.img
+   ```
+3. **核验无误后再固化到当前活动槽（严禁误切槽位或覆盖另一槽兜底）**：
+   ```bash
+   fastboot getvar current-slot   # 确认当前活动槽为 a
+   fastboot flash boot_a stage4/build_26c91/foxshuo_out/zhiyu-boot-26C91-foxshuo-dualboot-avb.img
+   fastboot reboot
+   ```
+
+> **安全底线**：永远保留离线原厂 `boot_a` / `boot_b` 备份，绝不触碰 UFS LUN 0 前 17 个保护分区，绝不点击系统设置中的苹果官方 OTA。
