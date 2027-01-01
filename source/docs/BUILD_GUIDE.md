@@ -8,9 +8,10 @@
    git clone https://github.com/PickaxeHit/zhiyu-macos.git
    cd zhiyu-macos
    ```
-2. 应用本仓库纯源码补丁：
+2. 应用本仓库纯源码补丁并覆盖本地新增文件：
    ```bash
    git apply <OPEN_SOURCE_REPO>/patches/zhiyu-macos-local.patch
+   cp -R <OPEN_SOURCE_REPO>/extra-files/* .
    ```
 3. 将 `boards/zhiyu/board.toml`、`scripts/build-zhiyu.py`、`scripts/kext_builder.py` 覆盖至对应目录。
 4. 按上游说明自行准备：

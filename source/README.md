@@ -41,6 +41,7 @@
 ## 三、目录结构
 
 - `patches/zhiyu-macos-local.patch`：基于 `PickaxeHit/zhiyu-macos` 的完整纯源码改动补丁（已排除 `vendor-firmware.toml`）
+- `extra-files/`：本地新增（untracked）纯源码头文件与测试（含 **`ZhiyuChargeLimit.h`**、`KeyCombo.h`、`VirtualKbdHid.h`、`SpeakerRoute.h`、`EldenSdhc.h`、`DpuUcsc.h`、`Sm8750TimedI2c.h`、`Sm8750TlmmIrq.h`、`Sm8750TlmmPins.h`、`UsbssSwitch.h` 等，按原相对路径摆放）
 - `patches/upstream-audit/`：审计中用到的上游纯源码补丁参考（`op_4f6968e_awdl.patch`、`vd_c0d286e_camera.patch`）
 - `scripts/build-zhiyu.py`、`scripts/kext_builder.py`：构建编排与 `arm64e` `ptrauth` kext 编译脚本
 - `boards/zhiyu/board.toml`：精简后 `boot-args`（`872` B）的 `TB378FC` 板级配置
