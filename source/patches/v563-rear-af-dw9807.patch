@@ -1,0 +1,180 @@
+--- a/third_party/sm8750/drivers-v016/soc/camera/LensMotor.h
++++ b/third_party/sm8750/drivers-v016/soc/camera/LensMotor.h
+@@ -6,12 +6,19 @@
+ #pragma once
+ #include <stddef.h>
+ #include <stdint.h>
++#ifndef ERHAI_CAMERA_REAR_LENS_IS_DW9807
++#define ERHAI_CAMERA_REAR_LENS_IS_DW9807 1u
++#endif
+ 
+ namespace sm8750camera {
+ 
+ constexpr uint8_t kLensSetup[][2] = {{0xed, 0xab}, {0x06, 0x84}, {0x07, 0x01}, {0x08, 0x6f}};
++constexpr uint8_t kDw9807Setup[][2] = {{0x02, 0x01}, {0x02, 0x00}, {0x02, 0x02}, {0x06, 0x40}, {0x07, 0x60}};
+ constexpr uint8_t kLensPosition = 0x03;
+ constexpr unsigned kLensMax = 1023;
++constexpr unsigned kDw9807Max = 400;                          // TB378FC dongwoon,focus-range = <0 400>
++constexpr unsigned kDw9807DefaultNear = 285;                  // coarse=(285-85)/5=40 -> 9-step scan 45..365 inside 0..400
++constexpr unsigned kDw9807DefaultFar = 85;                    // satisfies far >= 2*coarse (85 >= 80) for ErhaiCameraFocus.h
+ constexpr unsigned kLensMoveUs = 11000;                       // AW86017 data sheet, registers 0x06 to 0x08: 0.75 x 14.28 ms
+ constexpr unsigned kLensPowerUs = 10000;                      // actuatorDriver's power-up: the I/O supply 1 ms, the motor's 10 ms
+ constexpr unsigned kLensSetupUs = 100;                        // actuatorDriver's wait after each word
+@@ -41,18 +48,38 @@
+   {
+     if (!on_) return;
+     settle();
+-    for (const auto &w : kLensSetup) {
+-      if (!io.write(w, 2)) return cut();
+-      io.delay(kLensSetupUs);
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      for (unsigned i = 0; i < sizeof kDw9807Setup / sizeof kDw9807Setup[0]; ++i) {
++        if (!io.write(kDw9807Setup[i], 2)) return cut();
++        io.delay(i < 2u ? 1000u : kLensSetupUs);
++      }
++    } else {
++      for (const auto &w : kLensSetup) {
++        if (!io.write(w, 2)) return cut();
++        io.delay(kLensSetupUs);
++      }
+     }
+     ready_ = true;
+     if (!io.stored(kLensStored, stored_, sizeof stored_))
+       for (uint8_t &b : stored_) b = 0;
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      const unsigned near = unsigned(stored_[0]) | (unsigned(stored_[1]) << 8);
++      const unsigned far = unsigned(stored_[2]) | (unsigned(stored_[3]) << 8);
++      const unsigned coarse = near > far ? (near - far) / 5u : 0u;
++      if (coarse < 10u || far < 2u * coarse || near + 2u * coarse > kDw9807Max) {
++        stored_[0] = uint8_t(kDw9807DefaultNear & 0xffu);
++        stored_[1] = uint8_t((kDw9807DefaultNear >> 8) & 0xffu);
++        stored_[2] = uint8_t(kDw9807DefaultFar & 0xffu);
++        stored_[3] = uint8_t((kDw9807DefaultFar >> 8) & 0xffu);
++        stored_[4] = stored_[5] = 0;
++      }
++    }
+   }
+   // A motor that does not answer loses its supply until the next power-up: the lens rests and the video goes on.
+   bool move(unsigned position)
+   {
+     if (!ready_ || position > kLensMax) return false;
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807 && position > kDw9807Max) position = kDw9807Max;
+     if (set(position)) return true;
+     cut();
+     return false;
+@@ -62,6 +89,11 @@
+   {
+     while (ready_ && position_ > kLensRest && set(position_ / 2)) {}
+     if (ready_) settle();
++    if (ready_ && ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      const uint8_t pd[2] = {0x02, 0x01};
++      (void)io.write(pd, 2);
++      io.delay(1000);
++    }
+     if (on_) cut();
+   }
+ 
+@@ -80,8 +112,15 @@
+   bool set(unsigned position)
+   {
+     settle();
+-    const uint8_t w[3] = {kLensPosition, uint8_t(position >> 8), uint8_t(position)};
+-    if (!io.write(w, 3)) return false;
++    if (ERHAI_CAMERA_REAR_LENS_IS_DW9807) {
++      // DW9807 requires two separate 2-byte I2C transfers for MSB (0x03) and LSB (0x04).
++      const uint8_t msb[2] = {0x03, uint8_t((position >> 8) & 0x03u)};
++      const uint8_t lsb[2] = {0x04, uint8_t(position & 0xffu)};
++      if (!io.write(msb, 2) || !io.write(lsb, 2)) return false;
++    } else {
++      const uint8_t w[3] = {kLensPosition, uint8_t(position >> 8), uint8_t(position)};
++      if (!io.write(w, 3)) return false;
++    }
+     position_ = position;
+     ++moves_;
+     readyUs_ = io.nowUs() + kLensMoveUs;
+--- a/third_party/sm8750/drivers-v016/soc/camera/CameraPower.h
++++ b/third_party/sm8750/drivers-v016/soc/camera/CameraPower.h
+@@ -730,7 +730,7 @@
+     // Everything on the bus has power before its lines are pulled up and the controller is reset, as in the stock driver
+     // (cam_sensor_power_up: the supplies, then camera_io_init). With the motor's supply coming up on the live bus, its first
+     // write hung the controller's queue in 3 of 15 streams.
+-    if (viaCci()) lens_.powerOn();
++    if (rear_) lens_.powerOn();
+     ops.step(kStepController, viaCci() ? "the bus: CCI0's pins, the controller" : "the bus: software I2C pins (GPIO, released)");
+     if (!busUp(kStepController) || stopHere(kStepController)) return false;
+     if (!device().identify()) {
+@@ -738,7 +738,7 @@
+       return fail(kStepId, r_.id && r_.id != f_->idValue ? Failure::idMismatch : Failure::idRead);
+     }
+     r_.idOk = true;
+-    lens_.start();
++    if (rear_) lens_.start();
+     if (opt.holdMs) ops.msleep(opt.holdMs);
+     return !stopHere(kStepId);
+   }
+@@ -830,18 +830,27 @@
+     }
+     bool write(const uint8_t *bytes, unsigned count)
+     {
+-      session->quietBus_ = true;
+-      const CciResult result = session->cci_.write(ERHAI_CAMERA_REAR_LENS_ADDRESS, bytes, count);
+-      session->quietBus_ = false;
+-      if (result != CciResult::ok) session->busNote("lens", bytes[0], result);
+-      return result == CciResult::ok;
++      if (session->viaCci()) {
++        session->quietBus_ = true;
++        const CciResult result = session->cci_.write(ERHAI_CAMERA_REAR_LENS_ADDRESS, bytes, count);
++        session->quietBus_ = false;
++        if (result != CciResult::ok) session->busNote("lens", bytes[0], result);
++        return result == CciResult::ok;
++      }
++      const I2c rc = session->bit_.write(ERHAI_CAMERA_REAR_LENS_ADDRESS, bytes, count);
++      if (rc != I2c::ok) session->ops.note("lens(bit-i2c): reg %#x failed rc=%u", bytes[0], unsigned(rc));
++      return rc == I2c::ok;
+     }
+     bool stored(uint16_t offset, uint8_t *out, unsigned count)
+     {
+-      session->quietBus_ = true;
+-      const bool ok = session->cci_.readReg(ERHAI_CAMERA_REAR_EEPROM_ADDRESS, offset, 2, out, count) == CciResult::ok;
+-      session->quietBus_ = false;
+-      return ok;
++      if (session->viaCci()) {
++        session->quietBus_ = true;
++        const bool ok = session->cci_.readReg(ERHAI_CAMERA_REAR_EEPROM_ADDRESS, offset, 2, out, count) == CciResult::ok;
++        session->quietBus_ = false;
++        return ok;
++      }
++      const uint8_t a[2] = {uint8_t(offset >> 8), uint8_t(offset & 0xffu)};
++      return session->bit_.writeRead(ERHAI_CAMERA_REAR_EEPROM_ADDRESS, a, 2, out, count) == I2c::ok;
+     }
+     void delay(unsigned us) { session->ops.udelay(us); }
+     uint64_t nowUs() { return session->ops.nowUs(); }
+--- a/third_party/sm8750/drivers-v016/soc/camera/CameraStream.h
++++ b/third_party/sm8750/drivers-v016/soc/camera/CameraStream.h
+@@ -701,7 +701,7 @@
+       ops.note("%s %s: chip ID %#06x (expected %#06x): OK over %s after %u tr%s; MCLK %u Hz", f_->name, f_->part, id.id, f_->idValue, id.bus,
+                id.tries, id.tries == 1 ? "y" : "ies", id.mclkHz);
+     }
+-    if (opt.live && s.viaCci()) ops.lensChanged(s.lens());
++    if (opt.live && rear_) ops.lensChanged(s.lens());
+     if (!s.ownsTitan()) return fail(kStepL3Sensor, StreamFailure::refused, "TITAN_TOP was already on (someone else's CAMSS)");
+     if (stopHere(kStepL3Sensor)) return false;
+ 
+--- a/third_party/sm8750/drivers-v016/soc/camera/Sm8750Camera.cpp
++++ b/third_party/sm8750/drivers-v016/soc/camera/Sm8750Camera.cpp
+@@ -819,7 +819,14 @@
+   void lensChanged(const Lens &lens)   // powered up, moved, or given up
+   {
+     const uint64_t now = mach_absolute_time();
+-    if (!lens.ready()) ::note("lens: the motor does not answer; the lens rests");
++    if (!lens.ready()) {
++      ::note("lens: the motor does not answer; the lens rests");
++    } else if (lens.moves() == 0u || lens.moves() == 1u) {
++      const uint8_t *st = lens.stored();
++      const unsigned near = unsigned(st[0]) | (unsigned(st[1]) << 8);
++      const unsigned far = unsigned(st[2]) | (unsigned(st[3]) << 8);
++      ::note("lens: DW9807 ready pos=%u moves=%u near=%u far=%u", lens.position(), lens.moves(), near, far);
++    }
+     IOLockLock(gServeLock);
+     gLens.state = lens.ready() ? kSm8750CameraLensOn : kSm8750CameraLensFailed;
+     gLens.position = lens.position();

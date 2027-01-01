@@ -21,8 +21,8 @@
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v5.62`** 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
-| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden` / PR #115 双击亮屏）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复；`source/` 已开放 `1.0.1-v562-source-open` 纯源码 |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v5.63`** 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
+| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden` / PR #115 双击亮屏）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复（含 `c0d286e` 后摄 `DW9807` 对焦）；`source/` 已开放 `1.0.2-v563-source-open` 纯源码 |
 
 ---
 
@@ -51,7 +51,7 @@
 | **免电脑双系统选单** | B 槽 Stage 0「极简液态玻璃」开机图形选单（已同步 `v5.3-pr26`） | **待复核（已实测）** | 零重定位引导核（`7704 B`）+ CoreGraphics 渲染蓝黄透明玻璃双卡片 + 6.87% 局部刷新 + 5 秒无闪烁纯数字倒计时 + `SHA256_RSA4096` AVB 封装，已刷入 `boot_b`（`boot_a` 同步保留纯 macOS 引导，原厂 `boot_b` 离线备份可还原）；`v5.3-pr26` 独立冷启串口全绿（17.1s），切入原厂 Android 16 通过，待独立复核 |
 | **触控 SE-DMA + 显示时序 + GPU 显存池（`v5.3-pr26`）** | `ZhiyuTouch` GENI SE-DMA + `ZhiyuDisplay` 固定时序 + `Sm8750Thermal 6b110080` + `TurnipMetal PR #26` | **待复核（已实测）** | `ZhiyuTouch` 升级 QUP1 SE4 硬件 GENI SE-DMA（9.6 MHz，SMMU CB3 `smr=0x800000a3`），SPI 读取 **`1376 us → 149 us`**（-89.2%，`0` 失败），开机固件加载快 10.2×；`ZhiyuDisplay` 移除误报 VRR 补丁恢复固定时序契约（经 `ZhiyuRefresh` 切真 144 Hz 不崩溃）；合入一加 `6b110080` 与 `TurnipMetal PR #26`（memoryless 池 `2s → 15s` + 压力回收，TrustCache 6→7）；已固化 `boot_a`/`boot_b`，待长期复核 |
 | **共用拆分触控软键盘** | `ErhaiTouchKeyboard.app` + `erhai-osk`（v5 合入一加 `v1.1.0`） | **待复核（已实测）** | TrustCache 扩容（5 → 6 模块），取代旧版 `EldenKeyboard.app`；实现锁屏/登录页与桌面共用同一原生触控键盘，支持横屏长按收起键拆分为左右两半；v5 免刷与冷启串口通过，长测兼容性待复核 |
-| **双摄像头（前摄 + 后摄）** | 前置 `GC08A8`（8MP 30fps）+ 后置 `OV13B10`（13MP 30fps） | **待复核（已刷入 `boot_a`/`boot_b`，重启进桌面双摄未验证）** | 纯高通原厂 SPMI PMIC 按需供电；免刷测试中 QuickTime Player 前后双摄 30fps 预览与切换正常（后摄定焦）。**固化进展**：双摄镜像已于 **2026-12-29 18:55** 刷入 `boot_a`，并于 2026-12-30 随 v5/v5.1/v5.2 同步保留在 `boot_a` 与 `boot_b` 中（冷启串口确认 `Sm8750Camera: stage 7: ready for live streams`），**但重启进入桌面后的前后双摄实测切换尚未验证**，仍按待复核标注 |
+| **双摄像头 + 自动对焦 + 独立相机** | 前置 `GC08A8`（8MP）+ 后置 `OV13B10`（13MP + **`DW9807` 自动对焦**）+ [`foxshuoCamera.app`](./source/foxshuoCamera/) | **已验证（`v5.63` 固化至 `boot_a`）** | 纯高通 SPMI PMIC 按需供电（后摄 VCM 为独立 `ldob16` 2.8V，不碰 TF 卡 `ldob9`）；`v5.63` 打通软 I2C 通道与 DW9807 独立双字节写入及 `0..400` 标定兼容，近/远景自动合焦已实机验证通过；配套原生独立相机 `foxshuoCamera.app`（闪光灯直控、前后切换、拍照/录像、变焦、九宫格、倒计时、镜像、缩略图全部可用；目前仅支持自动对焦，无法自由选择对焦点，待完善） |
 | **Wi-Fi 7 与 AirDrop（v5 + v5.1）** | 禁 120s 后台全频扫频 + AWDL 信道调度 + `en0` 父接口 + `HiddenInterface` + RX 链修复 | **待复核（已实测）** | 维持 `ps=0` 防断网、合并 RX 错误环/多缓冲/64 位计数修复，合入一加 `d86c31cb`/`6c62c82c`/`67acb65c`/`c2646ec6` 并放行 `awdl0`；实测双向隔空投送可互传、无 AWDL 跳频时 Wi-Fi 下行最高达 548 Mbps；但抓包日志显示 AWDL 活跃期速率仍存在波动，需独立长测复核 |
 | **指针解耦 / GPU 省电 / 低电量提频（v5）** | 鼠标指针解耦 + 视频低频省电 + 低电量 GPU 上限 607 MHz | **待复核（已实测）** | 合入一加 `d3420119`/`3b47a26e`/`c457af4a`/`67ddc545`；冷启串口实证 `hw-cursor=1` 与 `Power Saver GPU ceiling 607 MHz`，实际视频功耗与低电量续航对比待复核 |
 | **物理按键增强（v5.1）** | 电源+音量减物理截屏 + 音量键随旋屏自动对调 | **待复核（已实测）** | 在 `ZhiyuButtons` 合入 `KeyCombo.h`；维护者实测物理截屏可用，但缺音量键旋屏对调与截屏独立实测日志，待复核 |
@@ -75,7 +75,7 @@
 | **Photo Booth 实时预览** | **已解决（2026-12-31 用户实测确认正常）**；原黑屏系 `TurnipMetal` `Texture.mm` `MTLTextureUsageUnknown` 返回 `0` 而非 `0x17`，现已不再复现 |
 | **苹果原生「通用控制」** | 受非苹果硬件证书与 IDS 互信限制不可用（已用开源 `Deskflow v1.27.0` 替代，见上表） |
 | **重力旋屏方向锁定菜单栏** | **已解决**：已整合至纯用户态 [`ZhiyuControl.app`](./source/ZhiyuControl/)（`SIGSTOP`/`SIGCONT` 瞬时锁/解锁方向，含 10 项高频开关：刷新率、旋屏锁、虚拟键盘开关含锁屏保护、双击亮屏待机时长调节、手电筒、限充/旁路、Wi-Fi 低延迟、AirPlay 扩展屏、TF 状态、一键切安卓） |
-| **后置摄像头自动对焦（AF）** | 当前为定焦，近拍文档微虚；原厂 DTBO 已有 VCM 供电与节点，待接入 CDAF |
+| **后置摄像头自由点选对焦** | **`v5.63` 已解决定焦问题（支持中心区连续自动对焦）**；但目前**无法自由选择对焦点**（底层 `ErhaiCameraExtension` 尚未开放任意坐标 ROI 对焦，待后续完善） |
 | **一加 `v1.1.0` / Y700 `v1.0.2-elden` 其余未合入特性** | 本次仅精选合入核心驱动修复；**尚未合入** `TurnipMetal 1.1.0` 重编、快充重启不掉 5W、蓝牙休眠 FIFO 修复、XProtect/实况文本恢复、4K120 DSC 等（均列为待评估项） |
 | **官方磁吸键盘 / 原装手写笔** | 暂未适配（实测环境无对应配件，跳过） |
 | **机内免电脑 OTA 自动更新与回滚** | 架构不兼容放弃照搬；小新采用零 UEFI 裸机 `shim/` 启动链，无 UEFI/ESP 选单 |
