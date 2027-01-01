@@ -205,7 +205,7 @@
 1. **【纯 Mac 原生构建工具链】[`source/foxshuoInstaller/`](./source/foxshuoInstaller/)**：无需 x86 电脑、KVM 或 Docker，在 Apple Silicon Mac 上通过原生 `hdiutil` + `diskutil apfs` + `fsck_apfs` 完成 128 GiB `macOS 27.3.1 (26C91)` 系统盘、18 个 TB378FC KEXT 与 `96.00 MiB` AVB 双系统引导镜像全流程构建与固化。
 2. **【全新控制中心 UI】[`source/foxshuoControl/`](./source/foxshuoControl/)（`v1.2.3`）**：升级为原生 SwiftUI + 毛玻璃 `NSPopover` 控制中心 Bento 网格面板，兼容 `26C91` `ErhaiPower` 限充/旁路、对齐 `26C91` 锁屏软键盘协议（`modeBits=7` / `modeFinger=3`，桌面默认不乱弹、锁屏手指一点即弹）、单实例防重、开机自启与在线检查更新。
 3. **【居中圆角方框双系统选单】[`source/stage0_boot/`](./source/stage0_boot/)**：全程绝不全屏刷新（仅在屏幕正中绘制圆角方框并局部瞬时切换左右选项，`7544 B`，0 重定位），正式开放全部源码。
-4. **【26C91 核心补丁与全驱对齐】[`source/patches/`](./source/patches/)**：完整移植 `DoubleTap.h` 双击亮屏、`Sm8750Policy` 可调延迟深睡、无 `macos_esp` 分区直读 `/opt/erhai/share/sm8750-sensors.pack`（自动旋屏与环境光）、TB378FC 后置手电筒（200 mA）、`erhai-backlight=2` 背光、`sm8750-usbhost=1 sm8750-usb-handoff=1 sm8750-usb-smmu=2` 外接 4K60 屏与 DP 音频；全部 24 个原生驱动实机 `active` 在线；用户态配套无头 `Deskflow v1.27.0`（`languageSync=false`）、`Mos 4.4.1`、`zhiyu-dsp v4.1`（`$HOME` 适配）。
+4. **【26C91 核心补丁与全驱对齐】[`source/patches/`](./source/patches/)**：完整移植 `DoubleTap.h` 双击亮屏、`Sm8750Policy` 可调延迟深睡、无 `macos_esp` 分区直读 `/opt/erhai/share/sm8750-sensors.pack`（自动旋屏与环境光）、TB378FC 后置手电筒（200 mA）、`erhai-backlight=2` 背光、`sm8750-usbhost=1 sm8750-usb-handoff=1 sm8750-usb-smmu=2` 外接 4K60 屏与 DP 音频，并原生包含 `VoidDel/083d8be` 原厂磁吸键盘驱动（`ZhiyuKeyboard` 默认启用，支持 `s2idle` 深睡断电与唤醒恢复、`sm8750-sleep-wake=0x5`）；全部 24 个原生驱动实机 `active` 在线；用户态配套无头 `Deskflow v1.27.0`（`languageSync=false`）、`Mos 4.4.1`、`zhiyu-dsp v4.1`（`$HOME` 适配）。
 
 <details>
 <summary><strong>展开历史版本记录（macOS 27.3 / 26C62：v5.0 ~ v5.63，2026-12-28 ~ 2027-01-01）</strong></summary>
