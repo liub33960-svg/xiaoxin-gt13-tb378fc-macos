@@ -1,9 +1,9 @@
 # 联想小新 Pad Pro GT 13（TB378FC）构建源码开放版
 
-> **版本线**：`1.0` 线（`1.0.1-v562-source-open`，与一加 `onepluspad-2pro-macos` / Y700 四代 `legion-y700-gen4-macos` 对齐）  
+> **版本线**：`1.2.3`（`1.2.3-macos-27.3.1`，纯 Mac 原生 `macOS 27.3.1 (26C91)` 升级 + 控制中心 UI + 液态玻璃选单源码全面开放）  
 > **状态**：**正式开放版（已通过红线审查，仅含纯源码与说明文档）**  
 > **适用设备**：联想小新 Pad Pro GT 13（`TB378FC` / `zhiyu`，12+256，SM8750P）  
-> **固定系统基线**：macOS 27.3（`26C62`）+ ZUXOS `2.0.10.278` 双系统  
+> **最新系统基线**：**macOS 27.3.1（`26C91`）** + ZUXOS `2.0.10.278` 极简蓝黄液态玻璃双系统（向下兼容 `27.3 (26C62)`）  
 
 > [!CAUTION]
 > **免责声明与安全红线（必读）**
@@ -41,13 +41,15 @@
 
 ## 三、目录结构
 
-- `patches/zhiyu-macos-local.patch`：基于 `PickaxeHit/zhiyu-macos` 的完整纯源码改动补丁（已排除 `vendor-firmware.toml`）
+- `stage0_boot/`：**极简蓝黄液态玻璃免电脑双系统开机选单源码**（`stage0_bento_zhiyu.c` 零重定位裸机引导核 + `render_glass_menu.swift` 视网膜级 UI 渲染器）
+- `foxshuoInstaller/`：**纯 Mac 原生 `macOS 27.3.1 (26C91)` 零 x86 升级构建工具链**（`apfs_mac.py`、`build_26c91_zhiyu_kexts.py`、`build_26c91_system_mac.py`、`build_foxshuo_project_26c91.py`）
+- `foxshuoControl/`：**macOS 控制中心 Bento UI 风格** 菜单栏控制中心源码与编译脚本（`v1.2.3`，支持 `26C91` `ErhaiPower` / 锁屏软键盘 / 双击亮屏待机 / 手电筒 / 旋屏锁定 / 刷新率 / AirPlay / 自动更新）
+- `foxshuoCamera/`：原生横屏相机源码与编译脚本（支持前后双摄 + `DW9807` 自动对焦 + 直控 `Sm8750Torch` 闪光灯）
+- `patches/`：`26C91` 核心补丁（`26c91_double_tap_nt36536.patch`、`26c91_sensors_vnode_pack.patch`、`26c91_torch_tb378fc_fallback.patch`、`26c91_policy_powerkey_delay.patch`）及历史 `26C62` 补丁
 - `extra-files/`：本地新增（untracked）纯源码头文件与测试（含 **`ZhiyuChargeLimit.h`**、`KeyCombo.h`、`VirtualKbdHid.h`、`SpeakerRoute.h`、`EldenSdhc.h`、`DpuUcsc.h`、`Sm8750TimedI2c.h`、`Sm8750TlmmIrq.h`、`Sm8750TlmmPins.h`、`UsbssSwitch.h` 等，按原相对路径摆放）
-- `patches/upstream-audit/`：审计中用到的上游纯源码补丁参考（`op_4f6968e_awdl.patch`、`vd_c0d286e_camera.patch`）
 - `scripts/build-zhiyu.py`、`scripts/kext_builder.py`：构建编排与 `arm64e` `ptrauth` kext 编译脚本
-- `boards/zhiyu/board.toml`：精简后 `boot-args`（`872` B）的 `TB378FC` 板级配置
-- `ZhiyuControl/`：原生 Swift 菜单栏控制中心源码与编译脚本
-- `audio_dsp/`：`zhiyu-dsp v4.1` 外放音效与自动休眠源码
+- `boards/zhiyu/board.toml`：`TB378FC` 板级配置
+- `audio_dsp/`：`zhiyu-dsp v4.1` 外放音效与自动休眠源码（已支持 `$HOME` 通用路径）
 - `sdhc_202mhz/`：`202.0 MHz SDR104 + 64 位 ADMA2` TF 卡驱动源码
 - `docs/BUILD_GUIDE.md`：从源码复现构建的完整步骤
 - `docs/9008_NOTE.md`：9008（EDL）更正说明

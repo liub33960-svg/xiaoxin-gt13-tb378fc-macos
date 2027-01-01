@@ -1,0 +1,90 @@
+diff --git a/drivers/board/zhiyu/touch/Nt36536.cpp b/drivers/board/zhiyu/touch/Nt36536.cpp
+index c78478e..8ec06cb 100644
+--- a/drivers/board/zhiyu/touch/Nt36536.cpp
++++ b/drivers/board/zhiyu/touch/Nt36536.cpp
+@@ -35,6 +35,7 @@
+ #include "ErhaiBoard.h"
+ #include "TouchFirmware.h"
+ #include "TouchWake.h"
++#include "DoubleTap.h"
+ #include "TouchRotation.h"
+ #include "TouchScreen.h"
+ #include "TouchInject.h"
+@@ -233,6 +234,9 @@ class ErhaiTouchHID : public IOService {
+     void *pendingSleepRef = nullptr;
+     volatile uint32_t stopping = 0, running = 0;
+     volatile uint32_t displayDark = 0, systemAsleep = 0;
++    bool doubleTapEnabled = false, listening = false;
++    uint32_t doubleTapWakes = 0;
++    DarkDoubleTap taps{};
+     bool configured = false, wide = false, recoveryPending = false;
+     uint8_t bootFwVer = 0;
+     TouchWakeMachine wakeState{};
+@@ -247,8 +251,10 @@ class ErhaiTouchHID : public IOService {
+     IOTimerEventSource *pollTimer = nullptr;
+     bool pollAdded = false;
+     bool shouldSleep() const {
+-        return __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) != 0 ||
+-               __atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE) != 0;
++        return DarkDoubleTap::parkBus(
++            __atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE) != 0,
++            __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) != 0,
++            doubleTapEnabled, irqPin.live());
+     }
+     bool irqHwArmed() const { return interrupt.regs && (interrupt.regs[2] & sm8750irq::tlmm::kCfgEnable) != 0; }
+     void ackPendingSleep();
+@@ -741,6 +747,21 @@ bool ErhaiTouchHID::report() {
+         ++badChecksums;
+         return true;
+     }
++    if (listening) {
++        const uint64_t stamp = nowMs();
++        if (taps.frame(stamp, frame, wide, width, height)) {
++            if (IOPMrootDomain *root = getPMRootDomain()) {
++                if (!__atomic_load_n(&systemAsleep, __ATOMIC_ACQUIRE) &&
++                    __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE)) {
++                    root->requestUserActive(this, "Zhiyu double tap");
++                    ++doubleTapWakes;
++                    setProperty("ZhiyuDoubleTapMs", stamp, 64);
++                    setProperty("ZhiyuDoubleTapWakes", uint64_t(doubleTapWakes), 32);
++                }
++            }
++        }
++        return true;
++    }
+     if(penActive){
+         const uint8_t penId = frame[65];
+         erhaitouch::stylus::PenSample sample;
+@@ -870,7 +891,18 @@ uint32_t ErhaiTouchHID::serviceStep() {
+     } ops{this};
+ 
+     if (recoveryPending) wakeState.requestRecovery();
+-    const uint32_t waitMs = wakeState.step(ops, shouldSleep(), irqPin.live());
++    const bool park = shouldSleep();
++    const bool dark = !park && doubleTapEnabled && irqPin.live() &&
++                      __atomic_load_n(&displayDark, __ATOMIC_ACQUIRE) != 0;
++    if (dark != listening) {
++        listening = dark;
++        if (dark) {
++            taps.reset(nowMs());
++            releasePen();
++            cancelAllTouches();
++        }
++    }
++    const uint32_t waitMs = wakeState.step(ops, park, irqPin.live());
+     recoveryPending = wakeState.forceReload;
+     const bool asleepNow = wakeState.asleep();
+     if (asleepNow != publishedAsleep || wakeState.wakes != publishedWakes ||
+@@ -1062,6 +1094,12 @@ bool ErhaiTouchHID::start(IOService *provider) {
+         }
+     }
+     sleepNotifier = registerSleepWakeInterest(&ErhaiTouchHID::sleepWakeEntry, this);
++    doubleTapEnabled = irqOk && watchingDisplay && sleepNotifier &&
++                       bootArgU32("zhiyu-double-tap", 0) == 1;
++    setProperty("ZhiyuDoubleTapEnabled", doubleTapEnabled);
++    setProperty("ZhiyuDoubleTapWakes", uint64_t(0), 32);
++    IOLog("ErhaiTouch: double-tap display wake %s (zhiyu-double-tap)\n",
++          doubleTapEnabled ? "enabled" : "disabled");
+     if (!irqOk) {
+         IOLog("ErhaiTouch: IRQ setup failed: %s; falling back to 2 ms polling\n", why);
+         // open() leaves the pin masked with raw-status latching enabled.

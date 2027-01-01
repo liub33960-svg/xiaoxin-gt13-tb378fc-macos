@@ -1,0 +1,10 @@
+# foxshuoInstaller — 纯 Mac 原生 macOS 27.3.1 (26C91) 零 x86 构建与升级工具链
+
+无需 x86 电脑、无需 KVM 虚拟机、无需 Docker，在 Apple Silicon Mac 上即可完成全流程构建：
+
+- **`apfs_mac.py`**：基于 macOS 原生 `hdiutil` + `diskutil apfs` + `fsck_apfs` 构建与校验 128 GiB `System + Data + Preboot + VM` 与 `Project` APFS 镜像。
+- **`build_26c91_zhiyu_kexts.py`**：纯 Mac 原生交叉编译 TB378FC 全套 18 个板级与 SoC KEXT。
+- **`build_26c91_system_mac.py`**：原生生成 `26C91` 系统卷与 `Project` 卷。
+- **`build_foxshuo_project_26c91.py`**：一键打包精简 `foxshuo` 卷（内置 `foxshuoControl` + `foxshuoCamera` + 锁屏软键盘 + 传感器包）、TrustCache、`zhiyu-v2` 免刷镜像与 `96.00 MiB` AVB 双系统 `boot_a` 镜像。
+
+> 本目录仅包含纯开源构建脚本，不包含任何 Apple 闭源系统文件或高通原厂固件。

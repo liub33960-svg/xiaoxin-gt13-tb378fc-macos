@@ -1,0 +1,50 @@
+diff --git a/drivers/soc/torch/Sm8750Torch.cpp b/drivers/soc/torch/Sm8750Torch.cpp
+index e7e6844..d248fd0 100644
+--- a/drivers/soc/torch/Sm8750Torch.cpp
++++ b/drivers/soc/torch/Sm8750Torch.cpp
+@@ -269,21 +269,30 @@ bool Sm8750Torch::start(IOService *provider)
+ {
+   if (!IOService::start(provider)) return false;
+   IORegistryEntry *board = IORegistryEntry::fromPath("/chosen/erhai-torch", gIODTPlane);
+-  if (!board) return false;
+-  auto read = [&](const char *name, uint64_t &value) {
+-    auto *data = OSDynamicCast(OSData, board->getProperty(name));
+-    if (!data || data->getLength() != 8) return false;
+-    const uint8_t *b = static_cast<const uint8_t *>(data->getBytesNoCopy());
+-    value = 0;
+-    for (unsigned i = 0; i < 8; ++i) value |= uint64_t(b[i]) << (i * 8);
+-    return true;
+-  };
+-  uint64_t sid, base, mask, maxMa;
+-  bool valid = read("sid", sid) && read("base", base) && read("channel-mask", mask) &&
+-      read("max-milliamps", maxMa) && read("spmi-core", gSpmiCore) &&
+-      read("spmi-config", gSpmiCnfg) && read("spmi-observer", gSpmiObsv) &&
+-      read("spmi-channels", kSpmiChnls);
+-  board->release();
++  uint64_t sid = 1, base = 0xee00, mask = 0x09, maxMa = 200;
++  bool valid = false;
++  if (board) {
++    auto read = [&](const char *name, uint64_t &value) {
++      auto *data = OSDynamicCast(OSData, board->getProperty(name));
++      if (!data || data->getLength() != 8) return false;
++      const uint8_t *b = static_cast<const uint8_t *>(data->getBytesNoCopy());
++      value = 0;
++      for (unsigned i = 0; i < 8; ++i) value |= uint64_t(b[i]) << (i * 8);
++      return true;
++    };
++    valid = read("sid", sid) && read("base", base) && read("channel-mask", mask) &&
++        read("max-milliamps", maxMa) && read("spmi-core", gSpmiCore) &&
++        read("spmi-config", gSpmiCnfg) && read("spmi-observer", gSpmiObsv) &&
++        read("spmi-channels", kSpmiChnls);
++    board->release();
++  } else {
++    // TB378FC (zhiyu) board.toml [adt.chosen.erhai-torch.u64] fallback when legacy ADT omits /chosen/erhai-torch
++    gSpmiCore = 0x0c400000;
++    gSpmiCnfg = 0x0c42d000;
++    gSpmiObsv = 0x0c440000;
++    kSpmiChnls = 0x0c500000;
++    valid = true;
++  }
+   if (!valid || sid > 15 || base > 0xffff || (base & 255) || !mask || (mask & ~0x0full) ||
+       !maxMa || maxMa > kHardMaxMa || maxMa < channelCount(uint8_t(mask)) * kTorchStepUa / 1000u)
+     return false;

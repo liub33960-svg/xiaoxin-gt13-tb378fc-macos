@@ -1,0 +1,139 @@
+diff --git a/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp b/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp
+index fa99de7..2c065bb 100644
+--- a/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp
++++ b/drivers/common/policy/Sm8750Policy/Sm8750Policy.cpp
+@@ -192,6 +192,7 @@ class Sm8750Policy : public IOService {
+   bool start(IOService *provider) override;
+   IOReturn callPlatformFunction(const OSSymbol *functionName, bool waitForFunction, void *param1, void *param2, void *param3,
+                                 void *param4) override;
++  IOReturn setProperties(OSObject *properties) override;
+   enum : uint32_t { kKeyboard = 1, kPower = 2, kLpm = 4, kRoot = 8, kService = 16, kDisplay = 32 };   // what woke the thread (log)
+   void kick(uint32_t bits);
+ 
+@@ -237,6 +238,12 @@ class Sm8750Policy : public IOService {
+   View fLastView;
+   bool fHaveView = false;
+   bool fProfileMissingLogged = false, fGpuMissingLogged = false;
++  // foxshuo: adjustable power-key display-only sleep delay (0 = instant s2idle; live-adjustable via PowerKeySleepDelaySec)
++  volatile uint32_t fPowerKeyDelaySec = 0;
++  volatile uint32_t fDisplaySleepReq = 0;
++  volatile uint32_t fDisplaySleepHandler = 0;
++  volatile uint64_t fDelayedSleepDeadlineMs = 0;
++  volatile uint64_t fDelayedSleepSetAtMs = 0;
+ };
+ 
+ OSDefineMetaClassAndStructors(Sm8750Policy, IOService)
+@@ -303,6 +310,16 @@ bool Sm8750Policy::start(IOService *provider)
+   sysctl_register_oid(&gOidStatus);
+   sysctl_register_oid(&gOidLpm);
+   setProperty("sm8750-policy", gArgs.level, 32);
++  {
++    uint32_t dtDefault = bootArg("zhiyu-double-tap", 0) == 1 ? 180u : 0u;
++    uint32_t initDelay = bootArg("sm8750-policy-powerkey-delay", dtDefault);
++    if (initDelay > 3600u) initDelay = 3600u;
++    __atomic_store_n(&fPowerKeyDelaySec, initDelay, __ATOMIC_RELEASE);
++    setProperty("PowerKeySleepDelaySec", uint64_t(initDelay), 32);
++    setProperty("PowerKeyDisplaySleepReq", uint64_t(0), 32);
++    setProperty("PowerKeyDisplaySleepHandler", kOSBooleanFalse);
++    note("power key: short-press display-only sleep delay = %u s (0 = instant s2idle; live-adjustable via PowerKeySleepDelaySec)", initDelay);
++  }
+   // The services watched: their appearance (now or later) is an event; the board's keyboard, the power source and NativeGopDisplay are also
+   // listened to (each change of theirs a message: no polling).
+   static const char *const kWatched[] = {SM8750_KEYBOARD_SERVICE, "IOPMPowerSource", "NativeGopDisplay", "Sm8750Thermal", "Sm8750Gpu"};
+@@ -399,6 +416,7 @@ IOReturn Sm8750Policy::rootInterest(void *target, void *, UInt32 type, IOService
+     return kIOReturnSuccess;
+   }
+   if (type == kIOMessageSystemHasPoweredOn) {
++    __atomic_store_n(&self->fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+     self->kick(kRoot);   // after a wake: everything read again
+     return kIOReturnSuccess;
+   }
+@@ -492,11 +510,28 @@ void Sm8750Policy::perform(const Actions &a, const Inputs &in, bool fromThread)
+     const sm8750policy::Action &x = a.a[i];
+     switch (x.kind) {
+       case Kind::root:
++        if (x.value == kIOPMSleepNow && x.why && strcmp(x.why, "power key") == 0) {
++          const uint32_t delaySec = __atomic_load_n(&fPowerKeyDelaySec, __ATOMIC_ACQUIRE);
++          const bool hasHandler = __atomic_load_n(&fDisplaySleepHandler, __ATOMIC_ACQUIRE) != 0;
++          if (delaySec > 0 && hasHandler) {
++            const uint32_t req = __atomic_add_fetch(&fDisplaySleepReq, 1u, __ATOMIC_ACQ_REL);
++            setProperty("PowerKeyDisplaySleepReq", uint64_t(req), 32);
++            messageClients(kIOMessageServicePropertyChange, const_cast<char *>("PowerKeyDisplaySleepReq"));
++            const uint64_t tNow = nowMs();
++            __atomic_store_n(&fDelayedSleepSetAtMs, tNow, __ATOMIC_RELEASE);
++            __atomic_store_n(&fDelayedSleepDeadlineMs, tNow + uint64_t(delaySec) * 1000ULL, __ATOMIC_RELEASE);
++            kick(kDisplay);
++            note("root domain: power key -> display-only sleep req #%u, s2idle scheduled in %u s (double-tap wake active)", req, delaySec);
++            break;
++          }
++        }
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+         __atomic_add_fetch(&fRootSent, 1u, __ATOMIC_RELAXED);
+         if (fConfig.act && root) root->receivePowerNotification(x.value);
+         note("root domain: %s%s (%s)", would, rootName(x.value), x.why);
+         break;
+       case Kind::userActive:
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
+         __atomic_add_fetch(&fUserActive, 1u, __ATOMIC_RELAXED);
+         if (fConfig.act && root) root->requestUserActive(this, x.why);
+         note("root domain: %s (%s): the display wakes", fConfig.act ? "user active requested" : "would request user active", x.why);
+@@ -642,6 +677,27 @@ void Sm8750Policy::run()
+     fLast = in;
+     fHaveLast = true;
+     tick = fEngine.tickMs(in);
++    const uint64_t sleepDl = __atomic_load_n(&fDelayedSleepDeadlineMs, __ATOMIC_ACQUIRE);
++    if (sleepDl != 0) {
++      const uint64_t armedAt = __atomic_load_n(&fDelayedSleepSetAtMs, __ATOMIC_ACQUIRE);
++      if (in.screen == Screen::on && now >= armedAt + 2500ULL) {
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++        note("power key: display woke before delay expired; delayed s2idle cancelled");
++      } else if (now >= sleepDl) {
++        __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++        if (fConfig.act) {
++          if (IOPMrootDomain *root = getPMRootDomain()) {
++            __atomic_add_fetch(&fRootSent, 1u, __ATOMIC_RELAXED);
++            root->receivePowerNotification(kIOPMSleepNow);
++            note("root domain: power-key delay expired -> entering s2idle sleep");
++          }
++        }
++      } else {
++        const uint64_t rem64 = sleepDl - now;
++        const uint32_t rem = rem64 > 5000ULL ? 5000u : (rem64 < 500ULL ? 500u : uint32_t(rem64));
++        if (tick == 0 || rem < tick) tick = rem;
++      }
++    }
+     if (tick && !fDisplayPollLogged) {
+       fDisplayPollLogged = true;   // once a boot
+       note("keyboard wake: NativeGopDisplay sends no display-power messages (%s): its sm8750-display-power is read every %u ms while "
+@@ -653,6 +709,31 @@ void Sm8750Policy::run()
+   }
+ }
+ 
++IOReturn Sm8750Policy::setProperties(OSObject *properties)
++{
++  OSDictionary *dict = OSDynamicCast(OSDictionary, properties);
++  if (!dict) return kIOReturnBadArgument;
++  bool handled = false;
++  if (OSNumber *num = OSDynamicCast(OSNumber, dict->getObject("PowerKeySleepDelaySec"))) {
++    uint32_t sec = num->unsigned32BitValue();
++    if (sec > 3600u) sec = 3600u;
++    __atomic_store_n(&fPowerKeyDelaySec, sec, __ATOMIC_RELEASE);
++    if (sec == 0) __atomic_store_n(&fDelayedSleepDeadlineMs, 0ULL, __ATOMIC_RELEASE);
++    setProperty("PowerKeySleepDelaySec", uint64_t(sec), 32);
++    note("power key: PowerKeySleepDelaySec updated to %u s", sec);
++    kick(kDisplay);
++    handled = true;
++  }
++  if (OSBoolean *hb = OSDynamicCast(OSBoolean, dict->getObject("PowerKeyDisplaySleepHandler"))) {
++    const uint32_t on = hb->isTrue() ? 1u : 0u;
++    __atomic_store_n(&fDisplaySleepHandler, on, __ATOMIC_RELEASE);
++    setProperty("PowerKeyDisplaySleepHandler", on ? kOSBooleanTrue : kOSBooleanFalse);
++    note("power key: userspace display-sleep handler %s", on ? "registered" : "unregistered");
++    handled = true;
++  }
++  return handled ? kIOReturnSuccess : kIOReturnUnsupported;
++}
++
+ IOReturn Sm8750Policy::callPlatformFunction(const OSSymbol *functionName, bool waitForFunction, void *param1, void *param2,
+                                            void *param3, void *param4)
+ {

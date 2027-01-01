@@ -748,7 +748,8 @@ static DspParams loadConfig(const std::string &path) {
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string confPath = "<TABLET_HOME>/.config/zhiyu-dsp.conf";
+    const char *homeEnv = std::getenv("HOME");
+    std::string confPath = std::string(homeEnv && *homeEnv ? homeEnv : "/Users/dou") + "/.config/zhiyu-dsp.conf";
     bool listOnly = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--list") == 0) listOnly = true;
