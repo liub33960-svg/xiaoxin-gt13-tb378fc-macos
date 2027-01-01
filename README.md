@@ -1,5 +1,7 @@
 # 联想小新 Pad Pro GT 13（TB378FC）刷原生 macOS 27.3.1 实测记录与整合指南
 
+![Release](https://img.shields.io/badge/release-v1.3.0-blue) ![macOS](https://img.shields.io/badge/macOS-27.3.1%20(26C91)-black) ![TurnipMetal](https://img.shields.io/badge/TurnipMetal-v1.3.0%20(ABI%203)-green)
+
 > [English README](./README.en.md) | [刷机流程与踩坑记录](./docs/流程记录.md) | [详细状态与路线图](./docs/状态与路线图.md) | [**日常软件搭配指南（foxshuoControl / Deskflow / Mos）**](./docs/日常软件搭配指南.md)
 
 > [!CAUTION]
@@ -10,7 +12,7 @@
 
 在 **联想小新 Pad Pro GT 13（TB378FC / 骁龙 8 至尊版 SM8750P）** 上基于上游开源社区成果，完成 **128 GiB 原生 macOS 27.3.1（26C91）+ 80 GiB 原厂 ZUXOS 安卓双系统共存** 的纯 Apple Silicon Mac 零 x86 实机整合、板级适配与真机验证记录。
 
-> **开源致谢声明**：本项目**不是**从零原创的 macOS 驱动项目，而是站在 [PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos)（`TB378FC` 底子）、[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)（Y700 四代）与 [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)（一加 Pad 2 Pro）等上游先驱肩膀上完成的整合、板级适配与实测文档。
+> **开源致谢声明**：本项目**不是**从零原创的 macOS 驱动项目，而是站在 [VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)（`v1.2.0` / `26C91`）、[PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos)（`TB378FC` 底子）、[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)（`v1.3.0` 图形驱动）、[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)（一加 Pad 2 Pro `v1.3.0`）与 [chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)（Y700 四代）等上游先驱肩膀上完成的整合、板级适配与实测文档。
 
 ---
 

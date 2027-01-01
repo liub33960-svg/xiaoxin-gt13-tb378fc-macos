@@ -1,5 +1,7 @@
 # Xiaoxin Pad Pro GT 13 (TB378FC) — Native macOS 27.3.1 Integration & Field Report
 
+![Release](https://img.shields.io/badge/release-v1.3.0-blue) ![macOS](https://img.shields.io/badge/macOS-27.3.1%20(26C91)-black) ![TurnipMetal](https://img.shields.io/badge/TurnipMetal-v1.3.0%20(ABI%203)-green)
+
 > [中文主版 README](./README.md) | [Flashing Notes & Pitfalls (中文)](./docs/流程记录.md) | [Status & Roadmap (中文)](./docs/状态与路线图.md)
 
 > [!CAUTION]
@@ -10,7 +12,7 @@
 
 Field-tested integration notes, board-level adaptations, and dual-boot status for running **native macOS 27.3.1 (26C91)** alongside **stock ZUXOS Android** on the **Xiaoxin Pad Pro GT 13 (`TB378FC`, Snapdragon 8 Elite / `SM8750P`)**, built 100% natively on Apple Silicon Mac with zero x86 / KVM / Docker.
 
-> **Attribution & Scope**: This repository does **not** claim authorship of the underlying macOS drivers. It is an integration, `TB378FC` board-level adaptation, and real-hardware verification project built directly on the shoulders of [PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos) (`TB378FC` base port), [chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos) (Y700 Gen 4), and [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) (OnePlus Pad 2 Pro).
+> **Attribution & Scope**: This repository does **not** claim authorship of the underlying macOS drivers. It is an integration, `TB378FC` board-level adaptation, and real-hardware verification project built directly on the shoulders of [VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS) (`v1.2.0` / `26C91`), [PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos) (`TB378FC` base port), [yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal) (`v1.3.0` GPU driver), [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) (OnePlus Pad 2 Pro `v1.3.0`), and [chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos) (Y700 Gen 4).
 
 ---
 
