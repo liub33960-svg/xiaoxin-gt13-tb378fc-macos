@@ -1,4 +1,4 @@
-# 联想小新 Pad Pro GT 13（TB378FC）刷原生 macOS 27.3 实测记录与整合指南
+# 联想小新 Pad Pro GT 13（TB378FC）刷原生 macOS 27.3.1 实测记录与整合指南
 
 > [English README](./README.en.md) | [刷机流程与踩坑记录](./docs/流程记录.md) | [详细状态与路线图](./docs/状态与路线图.md) | [**日常软件搭配指南（foxshuoControl / Deskflow / Mos）**](./docs/日常软件搭配指南.md)
 
@@ -8,7 +8,7 @@
 > 2. **9008（EDL）救砖**：经上游作者 PickaxeHit 提醒更正——`TB378FC` 的 Firehose 引导文件就在官方线刷包里，免授权；本地尚未实测 9008 救砖。动手前必须完整离线备份原厂分区与全盘 GPT，严守「不动 LUN 0 前 17 个保护分区、先免刷验证再刷写、始终留存可无损还原的原厂 `boot_b` 备份」底线。
 > 3. **合规与零分发声明**：本仓库仅分享技术文档、适配踩坑经验与真机验证记录，**绝不提供、不分发**任何 Apple 闭源系统文件、设备厂商专有固件、原厂校准分区或可引导系统镜像。
 
-在 **联想小新 Pad Pro GT 13（TB378FC / 骁龙 8 至尊版 SM8750P）** 上基于上游开源社区成果，完成 **128 GiB 原生 macOS 27.3（26C62）+ 80 GiB 原厂 ZUXOS 安卓双系统共存** 的实机整合、板级适配与真机验证记录。
+在 **联想小新 Pad Pro GT 13（TB378FC / 骁龙 8 至尊版 SM8750P）** 上基于上游开源社区成果，完成 **128 GiB 原生 macOS 27.3.1（26C91）+ 80 GiB 原厂 ZUXOS 安卓双系统共存** 的纯 Apple Silicon Mac 零 x86 实机整合、板级适配与真机验证记录。
 
 > **开源致谢声明**：本项目**不是**从零原创的 macOS 驱动项目，而是站在 [PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos)（`TB378FC` 底子）、[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)（Y700 四代）与 [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)（一加 Pad 2 Pro）等上游先驱肩膀上完成的整合、板级适配与实测文档。
 
@@ -20,9 +20,9 @@
 | :--- | :--- |
 | **设备型号** | 联想小新 Pad Pro GT 13（`TB378FC`，12 GB + 256 GB） |
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
-| **macOS 版本** | macOS 27.3（`26C62`），128 GiB APFS 逻辑盘（**固定保持 27.3 (26C62)，不升级 macOS 27.3.1**，避免重做 128 GiB 系统盘） |
-| **原厂安卓系统** | ZUXOS `2.0.10.278`（与 `.169` 共用原厂内核，80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v5.63`** 极简蓝黄双系统选单，`boot_b` 与离线原厂 `boot_a_278.img` / `boot_b.img` 备份保留随时无损还原） |
-| **底层上游基线** | `PickaxeHit/zhiyu-macos`（`v0.1.0` / `a5f9f42`）+ `PickaxeHit/xnu-zhiyu`（`5c0ec32`）；阶段四已精选合入 Y700 四代（`v1.0.2-elden` / `v1.1.0-elden` / PR #115 双击亮屏）、一加 Pad 2 Pro（`v1.2.0`）、`TurnipMetal`（`v1.2.0` 四项性能核心）与 `VoidDel` 多项核心修复（含 `c0d286e` 后摄 `DW9807` 对焦）；`source/` 已开放 `1.0.2-v563-source-open` 纯源码 |
+| **macOS 版本** | **macOS 27.3.1（`26C91`）**，128 GiB APFS 逻辑盘（**纯 Apple Silicon Mac 零 x86 原生构建升级**，见 [`source/foxshuoInstaller/`](./source/foxshuoInstaller/)；向下兼容 `27.3 (26C62)`） |
+| **原厂安卓系统** | ZUXOS `2.0.10.278`（80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v1.2.3`** 居中圆角方框双系统选单〔全程零全屏刷新，源码见 [`source/stage0_boot/`](./source/stage0_boot/)〕，`boot_b` 与离线原厂备份保留随时无损还原） |
+| **底层上游基线** | `VoidDel/XiaoxinPad-Pro-GT13-macOS`（`v1.2.0` / `26C91`）+ `PickaxeHit/zhiyu-macos`（`TB378FC` 基座）+ `TurnipMetal v1.2.0`（`13d1782`）+ Y700 四代 PR #115 双击亮屏 + 一加 Pad 2 Pro `v1.2.0`；[`source/`](./source/) 已开放 **`v1.2.3`** 全套纯源码（含控制中心 UI [`foxshuoControl`](./source/foxshuoControl/)、[`foxshuoCamera`](./source/foxshuoCamera/)、[`foxshuoInstaller`](./source/foxshuoInstaller/)、[`stage0_boot`](./source/stage0_boot/)） |
 
 ---
 
@@ -34,8 +34,8 @@
 
 | 类别 | 功能项 | 验证状态 | 实测结论 |
 | :--- | :--- | :---: | :--- |
-| **系统与启动** | 原生 macOS 27.3（`26C62`）独立冷启 + 128 GiB APFS | **已验证** | 阶段三基线已固化验证；15~16 秒串口就绪（加入 B 槽 Stage 0 选单含倒计时后约 24.7 秒）、约 55 秒拉起完整桌面（Dock/Finder），储存空间显示 136 GB（128 GiB 十进制换算）；**固定保持 27.3 (26C62)，不升 27.3.1** |
-| **双系统共存** | macOS 27.3 ↔ 原厂 ZUXOS 双系统互切 | **已验证** | 基线 Fastboot A/B 切槽往返实测通过，原厂安卓完好无损（2026-12-30 新增的免电脑 B 槽液态玻璃开机选单见下表「待复核」栏） |
+| **系统与启动** | 原生 **macOS 27.3.1（`26C91`）** 独立冷启 + 128 GiB APFS | **已验证** | 纯 Apple Silicon Mac 零 x86 构建升级并固化至 `boot_a`（`v1.2.3`）；全部 24 个原生硬件驱动实机 `active` 在线（含 `erhai-backlight=2` 背光、`Sm8750UsbHost` + `Sm8750Dp` 外接 4K60 屏与 DP 音频、`Sm8750Sensors` 直读传感器包自动旋屏） |
+| **双系统共存** | macOS 27.3.1 ↔ 原厂 ZUXOS 双系统互切 | **已验证** | `boot_a` 固化居中圆角方框 Stage 0 开机选单（全程绝不全屏刷新，`7544 B`，0 重定位），音量键局部瞬时切换，原厂安卓数据完好无损 |
 | **显示与图形** | 3504×2190 内屏（默认 120 Hz，DFPS 支持 144 Hz）+ Adreno 830 GPU + VPU 3.5 硬解 | **已验证** | 双 AW99706 背光正常，GPU `stage 15 (running)`（1100 MHz DCVS/ACD），实测 4K 10-bit HEVC 硬解输出；白底黑字红拖影已破案（关夜览+原彩消失），高刷滑动卡顿已精确定位并向 `TurnipMetal#60` 反馈（详见「已知问题」栏） |
 | **触控与锁屏** | 原生多点触控 + 液态玻璃触控锁屏（`EldenUnlock`）+ 免权限虚拟键盘 HID + **双击亮屏（`v5.62`）** | **已验证** | 内核 `ZhiyuTouch` 注入免权限虚拟键盘 HID（`EldenVirtualKbdHID`），支持脱离电脑独立 PIN / 手势锁屏解锁；`v5.62` 移植 Y700 PR #115 纯内核双击亮屏（`zhiyu-double-tap=1`）并联动 `Sm8750Policy` 可调短按电源键熄屏延迟深睡（默认 3 分钟），超时自动进真 `s2idle` 深睡 |
 | **基础无线连接** | Wi-Fi 7（WCN7860）+ 蓝牙 5.4 基础连接 | **已验证** | 基线可正常连接 Wi-Fi 与蓝牙（阶段四 v5/v5.1 Wi-Fi 稳态与 AirDrop 改进见下表「待复核」栏） |

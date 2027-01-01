@@ -1,4 +1,4 @@
-# Xiaoxin Pad Pro GT 13 (TB378FC) — Native macOS 27.3 Integration & Field Report
+# Xiaoxin Pad Pro GT 13 (TB378FC) — Native macOS 27.3.1 Integration & Field Report
 
 > [中文主版 README](./README.md) | [Flashing Notes & Pitfalls (中文)](./docs/流程记录.md) | [Status & Roadmap (中文)](./docs/状态与路线图.md)
 
@@ -8,7 +8,7 @@
 > 2. **EDL (9008) Unbrick**: Corrected thanks to upstream author PickaxeHit — the `TB378FC` Firehose programmer is in the official stock flashing package, no authorization needed; local 9008 recovery not yet tested. Always make complete offline backups of stock partitions and full GPTs first, never touch LUN 0 protected partitions `1..17`, always test via memory-only `fastboot boot` before flashing, and always keep an offline copy of stock `boot_b`.
 > 3. **Zero Redistribution**: This repository shares documentation, adaptation notes, and field-test logs only. It **never** distributes Apple system binaries, proprietary vendor firmware, factory calibration backups, or bootable disk images.
 
-Field-tested integration notes, board-level adaptations, and dual-boot status for running **native macOS 27.3 (26C62)** alongside **stock ZUXOS Android** on the **Xiaoxin Pad Pro GT 13 (`TB378FC`, Snapdragon 8 Elite / `SM8750P`)**.
+Field-tested integration notes, board-level adaptations, and dual-boot status for running **native macOS 27.3.1 (26C91)** alongside **stock ZUXOS Android** on the **Xiaoxin Pad Pro GT 13 (`TB378FC`, Snapdragon 8 Elite / `SM8750P`)**, built 100% natively on Apple Silicon Mac with zero x86 / KVM / Docker.
 
 > **Attribution & Scope**: This repository does **not** claim authorship of the underlying macOS drivers. It is an integration, `TB378FC` board-level adaptation, and real-hardware verification project built directly on the shoulders of [PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos) (`TB378FC` base port), [chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos) (Y700 Gen 4), and [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) (OnePlus Pad 2 Pro).
 
@@ -20,9 +20,9 @@ Field-tested integration notes, board-level adaptations, and dual-boot status fo
 | :--- | :--- |
 | **Device** | Xiaoxin Pad Pro GT 13 (`TB378FC`, 12 GB + 256 GB) |
 | **SoC** | Qualcomm Snapdragon 8 Elite (`SM8750P`) |
-| **macOS** | macOS 27.3 (`26C62`), 128 GiB APFS logical volume (**intentionally staying on 27.3 (26C62), not upgrading to macOS 27.3.1** to avoid rebuilding the 128 GiB system volume) |
-| **Stock Android** | ZUXOS `2.0.10.278` (shares identical kernel with `.169`; 80 GiB `userdata` preserved intact; active slot `boot_a` runs **`v5.62`** dual-boot menu, with `boot_b` and offline `boot_a_278.img` / `boot_b.img` backups retained) |
-| **Upstream Base** | `PickaxeHit/zhiyu-macos` (`v0.1.0` / `a5f9f42`) + `PickaxeHit/xnu-zhiyu` (`5c0ec32`); selectively backports fixes from Y700 Gen 4 (incl. PR #115 double-tap wake), OnePlus Pad 2 Pro (`v1.2.0`), `TurnipMetal` (`v1.2.0` 4-part core), and `VoidDel`; `source/` publishes `1.0.1-v562-source-open` |
+| **macOS** | **macOS 27.3.1 (`26C91`)**, 128 GiB APFS logical volume (pure Apple Silicon Mac zero-x86 build via [`source/foxshuoInstaller/`](./source/foxshuoInstaller/)) |
+| **Stock Android** | ZUXOS `2.0.10.278` (80 GiB `userdata` preserved intact; active slot `boot_a` runs **`v1.2.3`** centered rounded-box dual-boot menu with zero full-screen refresh, source in [`source/stage0_boot/`](./source/stage0_boot/)) |
+| **Upstream Base** | `VoidDel/XiaoxinPad-Pro-GT13-macOS` (`v1.2.0` / `26C91`) + `PickaxeHit/zhiyu-macos` + `TurnipMetal v1.2.0` (`13d1782`) + Y700 Gen 4 PR #115 double-tap wake + OnePlus Pad 2 Pro `v1.2.0`; [`source/`](./source/) publishes **`v1.2.3`** (incl. Control Center UI [`foxshuoControl`](./source/foxshuoControl/), [`foxshuoCamera`](./source/foxshuoCamera/), [`foxshuoInstaller`](./source/foxshuoInstaller/), [`stage0_boot`](./source/stage0_boot/)) |
 
 ---
 
@@ -34,8 +34,8 @@ Features are strictly separated into **Verified Working**, **Tested / Configured
 
 | Area | Feature | Status | Verified Result |
 | :--- | :--- | :---: | :--- |
-| **Boot & Storage** | Native macOS 27.3 (`26C62`) cold boot + 128 GiB APFS | **Verified** | Stage 3 baseline verified; USB-CDC debug console up in ~16 s (~24.7 s with Slot B Stage 0 menu countdown), full desktop (Dock/Finder) in ~55 s; macOS reports 136 GB (decimal equivalent of 128 GiB); **staying on 27.3 (26C62), not upgrading to 27.3.1** |
-| **Dual Boot** | macOS 27.3 ↔ Stock ZUXOS Android | **Verified** | Baseline Fastboot Slot A/B bidirectional switching verified with stock Android intact (PC-free Slot B Stage 0 graphical menu listed under Pending Review below) |
+| **Boot & Storage** | Native **macOS 27.3.1 (`26C91`)** cold boot + 128 GiB APFS | **Verified** | Built natively on Apple Silicon Mac (zero x86) and solidified on `boot_a` (`v1.2.3`); all 24 native drivers verified active (incl. `erhai-backlight=2`, `Sm8750UsbHost` + `Sm8750Dp` 4K60 external display & DP audio, `Sm8750Sensors` auto-rotation) |
+| **Dual Boot** | macOS 27.3.1 ↔ Stock ZUXOS Android | **Verified** | `boot_a` runs centered rounded-box Stage 0 graphical menu with zero full-screen refresh (`7544 B`, zero relocations); stock Android preserved intact |
 | **Display & GPU/VPU** | 3504×2190 panel (default 120 Hz, 144 Hz DFPS), Adreno 830 GPU, Iris VPU 3.5 | **Verified** | Dual AW99706 backlight works; GPU `stage 15 (running)` at 1100 MHz DCVS/ACD; 4K 10-bit HEVC hardware decode verified; white-bg black-text red smearing is solved (disappears when Night Shift & True Tone are off), and high-refresh stutter root cause is pinpointed and reported in `TurnipMetal#60` (see Known Issues) |
 | **Touch & Lock Screen** | Multi-touch + Liquid Glass Touch Lock Screen (`EldenUnlock`) + Kernel Virtual Keyboard HID | **Verified** | `ZhiyuTouch` exposes zero-TCC `EldenVirtualKbdHID`; standalone PIN/gesture lock & unlock verified without a host computer |
 | **Base Wireless** | Wi-Fi 7 (WCN7860) + Bluetooth 5.4 basic connectivity | **Verified** | Baseline Wi-Fi and Bluetooth connections work (Stage 4 v5/v5.1 Wi-Fi & AirDrop improvements listed under Pending Review below) |
