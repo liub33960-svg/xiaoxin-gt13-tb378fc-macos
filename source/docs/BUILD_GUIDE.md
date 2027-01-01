@@ -110,3 +110,11 @@ clang --target=aarch64-none-elf -Os -ffreestanding -fno-pic -fno-pie \
    ```
 
 > **安全底线**：永远保留离线原厂 `boot_a` / `boot_b` 备份，绝不触碰 UFS LUN 0 前 17 个保护分区，绝不点击系统设置中的苹果官方 OTA。
+
+---
+
+## 五、首次进桌面后的实用建议
+
+> [!TIP]
+> **强烈建议进系统后第一步先安装 `Deskflow`**（开源免费，推荐无头后台运行 `deskflow-core client`，并在配置中设置 `languageSync=false` 防止跨屏乱切输入法）。  
+> 打通主 Mac ↔ 平板的跨屏键鼠与双向剪贴板后，后续在平板终端里复制粘贴代码、安装 `Mos` 鼠标平滑滚动、部署 `zhiyu-dsp v4.1` 音效或微调系统参数都会极其轻松，无需在平板软键盘上手动敲命令。详细配置见 [`../../docs/日常软件搭配指南.md`](../../docs/日常软件搭配指南.md)。
