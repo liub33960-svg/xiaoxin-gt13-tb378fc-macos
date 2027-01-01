@@ -45,8 +45,9 @@
 - `foxshuoInstaller/`：**纯 Mac 原生 `macOS 27.3.1 (26C91)` 零 x86 升级构建工具链**（`apfs_mac.py`、`build_26c91_zhiyu_kexts.py`、`build_26c91_system_mac.py`、`build_foxshuo_project_26c91.py`）
 - `foxshuoControl/`：**macOS 控制中心 Bento UI 风格** 菜单栏控制中心源码与编译脚本（`v1.2.3`，支持 `26C91` `ErhaiPower` / 锁屏软键盘 / 双击亮屏待机 / 手电筒 / 旋屏锁定 / 刷新率 / AirPlay / 自动更新）
 - `foxshuoCamera/`：原生横屏相机源码与编译脚本（支持前后双摄 + `DW9807` 自动对焦 + 直控 `Sm8750Torch` 闪光灯）
-- `patches/`：`26C91` 核心补丁（`26c91_double_tap_nt36536.patch`、`26c91_sensors_vnode_pack.patch`、`26c91_torch_tb378fc_fallback.patch`、`26c91_policy_powerkey_delay.patch`）及历史 `26C62` 补丁
-- `extra-files/`：本地新增（untracked）纯源码头文件与测试（含 **`ZhiyuChargeLimit.h`**、`KeyCombo.h`、`VirtualKbdHid.h`、`SpeakerRoute.h`、`EldenSdhc.h`、`DpuUcsc.h`、`Sm8750TimedI2c.h`、`Sm8750TlmmIrq.h`、`Sm8750TlmmPins.h`、`UsbssSwitch.h` 等，按原相对路径摆放）
+- `patches/`：`26C91` 核心补丁（`26c91_double_tap_nt36536.patch`、`26c91_sensors_vnode_pack.patch`、`26c91_torch_tb378fc_fallback.patch`、`26c91_policy_powerkey_delay.patch`）、**触控 GENI SE-DMA 优化补丁（`zhiyu-touch-geni-sedma.patch`）** 及历史 `26C62` 补丁
+- `touch_sedma/`：触控硬件 **GENI SE-DMA（9.6 MHz，SMMU CB3 隔离）** 优化说明与实测指标
+- `extra-files/`：本地新增（untracked）纯源码头文件与测试（含 **`GeniSpi.h`**、**`TouchDmaSmmu.h`**、**`TouchSpiTiming.h`**、**`ZhiyuChargeLimit.h`**、`KeyCombo.h`、`VirtualKbdHid.h`、`SpeakerRoute.h`、`EldenSdhc.h`、`DpuUcsc.h`、`Sm8750TimedI2c.h`、`Sm8750TlmmIrq.h`、`Sm8750TlmmPins.h`、`UsbssSwitch.h` 等，按原相对路径摆放）
 - `scripts/build-zhiyu.py`、`scripts/kext_builder.py`：构建编排与 `arm64e` `ptrauth` kext 编译脚本
 - `boards/zhiyu/board.toml`：`TB378FC` 板级配置
 - `audio_dsp/`：`zhiyu-dsp v4.1` 外放音效与自动休眠源码（已支持 `$HOME` 通用路径）
