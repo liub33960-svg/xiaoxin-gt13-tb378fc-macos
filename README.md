@@ -22,7 +22,7 @@
 | **SoC 平台** | 高通骁龙 8 至尊版（`SM8750P`） |
 | **macOS 版本** | **macOS 27.3.1（`26C91`）**，128 GiB APFS 逻辑盘（**纯 Apple Silicon Mac 零 x86 原生构建升级**，见 [`source/foxshuoInstaller/`](./source/foxshuoInstaller/)；向下兼容 `27.3 (26C62)`） |
 | **原厂安卓系统** | ZUXOS `2.0.10.278`（80 GiB `userdata` 完整保留；现役活动槽 `boot_a` 固化 **`v1.2.3`** 居中圆角方框双系统选单〔全程零全屏刷新，源码见 [`source/stage0_boot/`](./source/stage0_boot/)〕，`boot_b` 与离线原厂备份保留随时无损还原） |
-| **底层上游基线** | `VoidDel/XiaoxinPad-Pro-GT13-macOS`（`v1.2.0` / `26C91`）+ `PickaxeHit/zhiyu-macos`（`TB378FC` 基座）+ `TurnipMetal v1.2.0`（`13d1782`）+ Y700 四代 PR #115 双击亮屏 + 一加 Pad 2 Pro `v1.2.0`；[`source/`](./source/) 已开放 **`v1.2.3`** 全套纯源码（含控制中心 UI [`foxshuoControl`](./source/foxshuoControl/)、[`foxshuoCamera`](./source/foxshuoCamera/)、[`foxshuoInstaller`](./source/foxshuoInstaller/)、[`stage0_boot`](./source/stage0_boot/)） |
+| **底层上游基线** | `VoidDel/XiaoxinPad-Pro-GT13-macOS`（`v1.2.0` / `26C91`）+ `PickaxeHit/zhiyu-macos`（`TB378FC` 基座）+ **`TurnipMetal v1.3.0`（`GpuAbiVersion = 3`）** + Y700 四代 PR #115 双击亮屏 + 一加 Pad 2 Pro `v1.3.0`（`Sm8750Gpu` 14 个匹配对象）；[`source/`](./source/) 已开放 **`v1.2.3`** 全套纯源码（含控制中心 UI [`foxshuoControl`](./source/foxshuoControl/)、[`foxshuoCamera`](./source/foxshuoCamera/)、[`foxshuoInstaller`](./source/foxshuoInstaller/)、[`stage0_boot`](./source/stage0_boot/)） |
 
 ---
 
@@ -262,6 +262,13 @@
    - **Deskflow 崩溃**：平板 `~/Library/Logs/DiagnosticReports/deskflow-core-*.ips` 确认撞上 `deskflow/deskflow#10471`（后台线程调用 `HIToolbox` 输入法 API 触发 `SIGTRAP`）；在 `~/Library/Deskflow/Deskflow.conf` 添加 `[client] languageSync=false` 后恢复稳定连接。
    - **`foxshuoControl.app`（随 Release `v1.2.0` 发布）**：新增「**Wi-Fi：低延迟 / 省电**」（`sysctl machdep.sm8750_wifi_ps`）与「**AirPlay 扩展屏**」（`com.apple.controlcenter AirPlayRecieverEnabled`）快捷开关。
 
+### 2027-01-01 晚（固化升级 `TurnipMetal v1.3.0` / `GpuAbiVersion = 3` 至 `boot_a`）
+
+1. **【借自 `yzddmr6/TurnipMetal v1.3.0` + `onepluspad-2pro-macos v1.3.0`｜TB378FC 成对升级避坑】`macOS 27.3.1 (26C91)` 正式合入 `TurnipMetal v1.3.0`**
+   - **升级收益**：支持 Apple 4–7、Metal 3 与 Mac Catalyst 1/2，新增 MetalFX 时域超分，广色域重绘跳过多余格式转换（Flutter GPU 单帧耗时 `5.3 → 2.9 ms`），大型 `switch` 着色器编译快 70%，修复渐变模糊 GPU 缺页（`#89`），共享事件改用系统 `IOSurfaceSharedEvent`。
+   - **踩坑与解决方案**：① `v1.3.0` 将 **`GpuAbiVersion` 由 `2` 升至 `3`**（`0x41330002 → 0x41330003`），单换用户态 `bundle` 报 `Adreno Metal: no device in WindowServer`；② 同步从 `onepluspad-2pro-macos v1.3.0` 替换 **14 个**匹配的 `Sm8750Gpu` 内核对象（9 个 `Gpu*.o` + `Adreno830Start.o` + `Sm8750GpuPublished.o` + `A830Dcvs.o` + `A830PowerState.o` + `A830Rings.o`），保留小新 `Sm8750Gpu.o` 避开 `AppleM2ScalerCSCDriver` 冲突后，`collection.py` 重链一次通过（`raw_kc = 0x6d90000`）；③ 零刷机 `zhiyu-v2` 重打包同步更新 **`ARM64_image_size`** 与 Android `SHA-1` 防止 ABL 截断 `trustcache`；④ `Project` 卷改用 `mkapfs -L Project -u 5E1D2B7C-93A4-4F06-8C2E-6B0F4D9A71C3` 精确保留固定卷 UUID（避免 `status 2`），体积仅 `+16 KiB`（`boot_a` 留余 `2.03 MiB`）。
+   - **冷启验收**：`boot_a`（`96.00 MiB` AVB `SHA256_RSA4096`，`boot_b` 未动）独立冷启全绿：`project image: /dev/disk1s1, stage 5, 12 views, 0 refused, status 0`、`gpu dcvs: ceiling 1100 MHz`、`stage 15 (running)`、双 `v1.3.0` CDHash 校验 `status=0`、`WindowServer=1 loginwindow=1 Dock=1 Finder=1 console_user=501`、`ERHAI-STATE settled`（零崩溃 / 零 panic）。
+
 ### 2026-12-30 晚 ~ 2026-12-31（`v5.3-pr26` 固化、红拖影破案、卡顿精确定位与 `TurnipMetal#60`、`zhiyu-dsp v2.7` 休眠修复）
 
 1. **【触控 SE-DMA 思路借自 Y700 四代 + 小新 SMMU CB3 适配 / 热调度借自一加 `6b110080` / 显存池借自 `TurnipMetal PR #26`】`v5.3 → v5.3-pr26` 正式固化（触控提速 9.2× + 固定时序修 144Hz 崩溃 + 15s 显存池）**
@@ -433,9 +440,11 @@
    —— 小新 Pro GT 13（`zhiyu` / `TB378FC`）原生 macOS 移植底子、零 UEFI 裸机 `shim/`、整机板级驱动与设备树来源。
 2. **[chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)**（Y700 四代，上游最新 `v1.0.2-elden`）
    —— 同为 SM8750P 平板平台，为本项目提供了内置 TF 卡 `EldenSdhc`、软键盘与触控锁屏 `EldenUnlock`、限充/旁路供电、Wi-Fi 单簇拷贝、防深睡与双摄移植的关键代码和思路参考。
-3. **[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)**（一加 Pad 2 Pro，上游最新 `v1.1.0`）与 **[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)**（独立 Metal 驱动仓）
-   —— 骁龙 8 至尊版（SM8750）运行原生 macOS 的上游核心驱动基建（Adreno 830 / TurnipMetal 及 `PR #26` 等优化、VPU 3.5、DPU 线性光/夜览、USB-C 主机/DP/恢复、Wi-Fi/AirDrop/蓝牙、共用拆分软键盘 `erhai-osk`、自动旋屏、物理按键、热调度与防睡死补丁等）。
-4. 同时向 SM8750 原生 macOS 早期探索源头 **UniXNU（Leo Zhang / 小米平板 8 Pro）** 致敬。
+3. **[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)**（一加 Pad 2 Pro，已跟进至 **`v1.3.0`**）与 **[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)**（独立 Metal 驱动仓，已升级至 **`v1.3.0`**，感谢 `@wuyi-levard`、`@cyq1017`、`@chentairan`、`@scmmm`、`@stmtc233`、`@ydog0654` 等贡献者）
+   —— 骁龙 8 至尊版（SM8750）运行原生 macOS 的上游核心驱动基建（Adreno 830 / TurnipMetal `v1.3.0` Apple 4–7 & Metal 3 & MetalFX & 广色域优化 & `IOSurfaceSharedEvent` 及 `PR #26` 等优化、VPU 3.5、DPU 线性光/夜览、USB-C 主机/DP/恢复、Wi-Fi/AirDrop/蓝牙、共用拆分软键盘 `erhai-osk`、自动旋屏、物理按键、热调度与防睡死补丁等）。
+4. **[VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)**（`v1.2.0` / `26C91`）
+   —— 提供了 `TB378FC` `26C91` 适配基线、原厂磁吸键盘 `ZhiyuKeyboard`、手电筒 `Sm8750Torch`、`OutputVolume` / `SpeakerRoute` 与联想 HQ 电池遥测参考。
+5. 同时向 SM8750 原生 macOS 早期探索源头 **UniXNU（Leo Zhang / 小米平板 8 Pro）** 致敬。
 
 > 再次重申：我们仅做整合、板级参数适配、问题定位与真机实测记录，绝不冒充原创驱动。
 
