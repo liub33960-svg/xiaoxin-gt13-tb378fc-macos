@@ -9,9 +9,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-KEXT_WORK = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/kext_work/zhiyu-macos")
-VOIDDEL = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/voiddel_26c91")
-BUILD = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/build_26c91")
+KEXT_WORK = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/kext_work/zhiyu-macos"
+VOIDDEL = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/voiddel_26c91"
+BUILD = Path(os.environ.get("FOXSHUO_WORKSPACE", str(Path(__file__).resolve().parents[2]))) / "stage4/build_26c91"
 OUT = BUILD / "kexts"
 INC = BUILD / "include"
 WORK = BUILD / "gen"

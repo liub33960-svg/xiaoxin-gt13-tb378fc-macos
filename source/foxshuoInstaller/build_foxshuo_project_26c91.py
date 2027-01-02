@@ -118,7 +118,12 @@ def main():
     # 1. Generate slim foxshuo recipe (foxshuoControl + foxshuoCamera, NO upstream apps, NO krunkit)
     print("[1/5] Generating slim foxshuo desktop.toml (foxshuoControl + foxshuoCamera, no krunkit/upstream apps) ...")
     custom_recipe = OUT / "foxshuo_recipe.toml"
-    custom_recipe.write_text('[settings]\nuser = "dou"\npassword = "123456"\nauto_login = true\nskip_setup = true\nlanguage = "zh-Hans"\nlocale = "zh_CN"\n')
+    default_user = os.environ.get("FOXSHUO_USER", "user")
+    default_pass = os.environ.get("FOXSHUO_PASSWORD", "123456")
+    custom_recipe.write_text(
+        f'[settings]\nuser = "{default_user}"\npassword = "{default_pass}"\n'
+        'auto_login = true\nskip_setup = true\nlanguage = "zh-Hans"\nlocale = "zh_CN"\n'
+    )
     desktop_mod = runpy.run_path(str(VOIDDEL / "tools/build-support/desktop.py"))
     recipe_path = desktop_mod["desktop_recipe"](BUILD, custom_recipe, OUT, development=False)
     rtext = recipe_path.read_text()

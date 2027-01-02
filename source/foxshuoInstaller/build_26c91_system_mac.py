@@ -43,7 +43,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--dry-recipe", action="store_true", help="Only generate desktop.toml and verify all inputs (no sudo)")
     p.add_argument("--size-mib", type=int, default=131072, help="System disk size in MiB (default 131072 = 128 GiB)")
-    p.add_argument("--user", default="dou", help="Default macOS username (lowercase [a-z][a-z0-9_]*)")
+    p.add_argument("--user", default="user", help="Default macOS username (lowercase [a-z][a-z0-9_]*)")
     p.add_argument("--password", default="123456", help="Default macOS password")
     args = p.parse_args()
 
@@ -54,7 +54,7 @@ def main():
     work = BUILD / "desktop_26c91"
     work.mkdir(parents=True, exist_ok=True)
 
-    # Create custom user recipe with DOU account + zh-Hans + foxshuo apps
+    # Create custom user recipe with zh-Hans + foxshuo apps
     custom_recipe = work / "foxshuo_recipe.toml"
     custom_recipe.write_text(
         f'[settings]\n'
