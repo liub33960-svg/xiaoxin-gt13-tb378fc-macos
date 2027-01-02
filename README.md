@@ -10,6 +10,8 @@
 > 2. **9008（EDL）救砖**：经上游作者 PickaxeHit 提醒更正——`TB378FC` 的 Firehose 引导文件就在官方线刷包里，免授权；本地尚未实测 9008 救砖。动手前必须完整离线备份原厂分区与全盘 GPT，严守「不动 LUN 0 前 17 个保护分区、先免刷验证再刷写、始终留存可无损还原的原厂 `boot_b` 备份」底线。
 > 3. **合规与零分发声明**：本仓库仅分享技术文档、适配踩坑经验与真机验证记录，**绝不提供、不分发**任何 Apple 闭源系统文件、设备厂商专有固件、原厂校准分区或可引导系统镜像。
 
+> 解锁提醒：申请解锁 Bootloader 时，机型类别必须选「拯救者 Y700 第五代 & Y900 11&13 / 小新平板 Pro GT」，选错会浪费解锁名额。申请地址：https://www.zui.com/iunlock
+
 在 **联想小新 Pad Pro GT 13（TB378FC / 骁龙 8 至尊版 SM8750P）** 上基于上游开源社区成果，完成 **128 GiB 原生 macOS 27.3.1（26C91）+ 80 GiB 原厂 ZUXOS 安卓双系统共存** 的纯 Apple Silicon Mac 零 x86 实机整合、板级适配与真机验证记录。
 
 > **开源致谢声明**：本项目**不是**从零原创的 macOS 驱动项目，而是站在 [VoidDel/XiaoxinPad-Pro-GT13-macOS](https://github.com/VoidDel/XiaoxinPad-Pro-GT13-macOS)（`v1.2.0` / `26C91`）、[PickaxeHit/zhiyu-macos](https://github.com/PickaxeHit/zhiyu-macos)（`TB378FC` 底子）、[yzddmr6/TurnipMetal](https://github.com/yzddmr6/TurnipMetal)（`v1.3.0` 图形驱动）、[yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos)（一加 Pad 2 Pro `v1.3.0`）与 [chenyuhao0628/legion-y700-gen4-macos](https://github.com/chenyuhao0628/legion-y700-gen4-macos)（Y700 四代）等上游先驱肩膀上完成的整合、板级适配与实测文档。
